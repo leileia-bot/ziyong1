@@ -1,5 +1,6 @@
-# 独立模块基准表（=m，生成独立 .ko 进离线包）— 20261204 ko.list 实测回填
+# 独立模块基准表（=m，生成独立 .ko 进离线包）— 20261211 ko.list 实测回填（immortalwrt master 6.18.66）
 # 口径：一行一个 .ko 文件名（含后缀）；YES/NO 并集，与 builtin 集零重叠。
+
 8250_exar.ko
 8250_pci.ko
 842.ko
@@ -388,6 +389,7 @@ nft_fib_inet.ko
 nft_fib_ipv4.ko
 nft_fib_ipv6.ko
 nft_flow_offload.ko
+nft_fullcone.ko
 nft_fwd_netdev.ko
 nft_hash.ko
 nft_limit.ko
@@ -415,6 +417,7 @@ nls_iso8859-15.ko
 nls_ucs2_utils.ko
 nls_utf8.ko
 nsh.ko
+ntfs.ko
 ntfs3.ko
 of_mmc_spi.ko
 ohci-hcd.ko

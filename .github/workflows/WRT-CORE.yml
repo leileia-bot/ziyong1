@@ -339,17 +339,14 @@ jobs:
           echo "闭环后 kmod 内建: $(grep -c '^CONFIG_PACKAGE_kmod-[A-Za-z0-9_.+-]*=y' .config)"
           echo "闭环后 kmod 独立: $(grep -c '^CONFIG_PACKAGE_kmod-[A-Za-z0-9_.+-]*=m' .config)"
 
-          # [强校验临时旁路] 基准表 / pins 尚未按 immortalwrt 首轮产物回填，先跳过阻断，跑完再恢复。
           # 包名层早阻断：闭环后 .config 选中 kmod 与基准表双向差分，不符 exit 1
-          # KMOD_CFG=.config KMOD_DIR="${{ github.workspace }}/Config" KMOD_WIFI="$WIFI_MODE" KMOD_ONLY=pkg \
-          #   python3 "${{ github.workspace }}/Scripts/kmod-verify-artifacts.py"
-          echo "跳过 kmod 包名层强校验（基准表待回填）"
+          KMOD_CFG=.config KMOD_DIR="${{ github.workspace }}/Config" KMOD_WIFI="$WIFI_MODE" KMOD_ONLY=pkg \
+            python3 "${{ github.workspace }}/Scripts/kmod-verify-artifacts.py"
 
           # 显式钉选包早阻断：碎片里 =y 的包必须在 .config 里仍是 =y
           # （挡掉包名不存在 / @KERNEL_xxx 依赖不满足导致的静默丢弃，配置阶段就报）
-          # KMOD_DIR="${{ github.workspace }}/Config" WRT_CONFIG="$WRT_CONFIG" KMOD_CFG=.config \
-          #   python3 "${{ github.workspace }}/Scripts/verify-pins.py" --stage cfg
-          echo "跳过 verify-pins cfg 强校验（pins 待回填）"
+          KMOD_DIR="${{ github.workspace }}/Config" WRT_CONFIG="$WRT_CONFIG" KMOD_CFG=.config \
+            python3 "${{ github.workspace }}/Scripts/verify-pins.py" --stage cfg
 
       - name: 配置冲突筛查（仅 TEST）
         if: ${{ inputs.WRT_TEST }}
@@ -514,11 +511,9 @@ jobs:
           ls -1 ./upload/packages | wc -l
           ls -lh ./upload/*.zip || true
 
-          # [强校验临时旁路] 显式钉选包终检先跳过，待首轮产物回填 pins 后恢复。
           # 显式钉选包终检：碎片 =y 的包必须真进了固件 manifest（用户态包没别的机制兜这一点）
-          # KMOD_DIR="${{ github.workspace }}/Config" WRT_CONFIG="$WRT_CONFIG" \
-          #   python3 "${{ github.workspace }}/Scripts/verify-pins.py" --stage manifest
-          echo "跳过 verify-pins manifest 强校验（pins 待回填）"
+          KMOD_DIR="${{ github.workspace }}/Config" WRT_CONFIG="$WRT_CONFIG" \
+            python3 "${{ github.workspace }}/Scripts/verify-pins.py" --stage manifest
 
       - name: 采集内核符号依赖表
         if: ${{ !inputs.WRT_TEST }}
@@ -604,11 +599,9 @@ jobs:
           echo "收集内核 .ko: $(wc -l < "$OUT/ko.list" 2>/dev/null || echo 0) 个；ko-depends: $(wc -l < "$OUT/ko-depends.txt" 2>/dev/null || echo 0)"
           python3 "${{ github.workspace }}/Scripts/kmod-audit.py" "$OUT"
 
-          # [强校验临时旁路] 三表强校验先跳过，基准表按首轮 immortalwrt 产物回填后再恢复。
           # 三表强校验：产物实测清单（.config / modules.builtin / ko.list）vs 基准表，不符 exit 1 阻断
-          # KMOD_CFG=.config KMOD_OUT="$OUT" KMOD_DIR="${{ github.workspace }}/Config" KMOD_WIFI="$WIFI_MODE" \
-          #   python3 "${{ github.workspace }}/Scripts/kmod-verify-artifacts.py"
-          echo "跳过产物三表强校验（基准表待回填）"
+          KMOD_CFG=.config KMOD_OUT="$OUT" KMOD_DIR="${{ github.workspace }}/Config" KMOD_WIFI="$WIFI_MODE" \
+            python3 "${{ github.workspace }}/Scripts/kmod-verify-artifacts.py"
 
       - name: 上传 kmod 依赖表
         if: ${{ !inputs.WRT_TEST }}
