@@ -1,0 +1,19 @@
+# /etc/config/fstab — 块设备挂载
+# global：外置盘热插拔自动挂载 / 交换分区；内置分区走下面的 mount 条目。
+config global
+	option anon_mount '0'
+	option anon_swap '0'
+	option auto_mount '1'
+	option auto_swap '1'
+	option check_fs '0'
+	option delay_root '0'
+
+# p27 内置 eMMC 大数据分区（ext4，约 227G）：开机自动挂数据盘。
+# 截图实证：/dev/mmcblk0p27，UUID 579c5205-56cc-4130-b4ba-6082f36350a；
+# 若重分区导致节点/UUID 漂移，按 block info 实测改这里。
+config mount
+	option target '/mnt/mmcblk0p27'
+	option device '/dev/mmcblk0p27'
+	option enabled '1'
+	option enabled_fsck '1'
+	option options 'rw,noatime'

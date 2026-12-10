@@ -1,0 +1,5 @@
+# 变体：ax1800pro-wifi-yes（WiFi 开启）
+# 无线栈（cfg80211 / mac80211 / ath11k）由上游与保留名单覆盖，本碎片不额外固定无线包。
+# wpad 提供 hostapd + wpa_supplicant（AP/STA 必需），显式钉 openssl 后端；黑名单剔 mbedtls/wolfssl 变体。
+CONFIG_PACKAGE_wpad-openssl=y
+# 无线固件沿用 immortalwrt 主干默认 ath11k-firmware-ipq6018，不固定第三方固件。

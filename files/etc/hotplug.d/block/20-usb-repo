@@ -1,0 +1,19 @@
+#!/bin/sh
+# /etc/hotplug.d/block/20-usb-repo
+# 只认 U 盘 /dev/sda1；其余块设备（mmc/loop/swap 等）事件立即退出，不参与开机 block 风暴。
+# 核心逻辑统一在 /usr/sbin/usb-repo-scan，本钩子只负责事件触发。
+
+[ "$SUBSYSTEM" = "block" ] || exit 0
+[ "$DEVNAME" = "sda1" ] || exit 0
+
+case "$ACTION" in
+    add)
+        sleep 3
+        /usr/sbin/usb-repo-scan
+        ;;
+    remove)
+        umount -l /mnt/sda1 2>/dev/null
+        /usr/sbin/usb-repo-scan
+        ;;
+esac
+exit 0

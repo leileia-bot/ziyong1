@@ -1,0 +1,18 @@
+#!/bin/sh /etc/rc.common
+# 开机兜底：等无线 PHY 就绪后（带超时兜底）再挂载 U 盘写离线源，避开早期 block/hotplug 风暴。
+# 与 rc.local 解耦——WiFi-NO 变体删掉 rc.local 后，本开机入口仍然生效；
+# NO 变体无 phy，超时后照常挂盘，不卡住开机。
+START=96
+STOP=10
+
+start() {
+    (
+        i=0
+        while [ $i -lt 30 ]; do
+            ls /sys/class/ieee80211/phy* >/dev/null 2>&1 && break
+            sleep 1
+            i=$((i + 1))
+        done
+        /usr/sbin/usb-repo-scan
+    ) &
+}

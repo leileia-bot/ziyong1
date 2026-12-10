@@ -1,0 +1,43 @@
+# 双配置同时编译：matrix 并行 WiFi 开启 + NoWiFi 两个变体，各调一次公用核心 WRT-CORE.yml
+name: QCA-ALL
+
+on:
+  workflow_dispatch:
+    inputs:
+      PACKAGE:
+        description: '手动追加插件包，多个换行隔开；留空=不追加'
+        type: string
+        required: false
+        default: ''
+      TEST:
+        description: '仅输出配置文件，不编译固件'
+        type: boolean
+        required: false
+        default: false
+  # 每月 1 号 00:00 UTC（北京 08:00）自动编译一次，yes/no 两变体并行
+  schedule:
+    - cron: '0 0 1 * *'
+
+permissions: write-all
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        CONFIG:
+          - ax1800pro-wifi-yes
+          - ax1800pro-wifi-no
+        SOURCE:
+          - immortalwrt/immortalwrt
+        BRANCH:
+          - master
+    name: ${{ matrix.CONFIG }}
+    uses: ./.github/workflows/WRT-CORE.yml
+    with:
+      WRT_CONFIG: ${{ matrix.CONFIG }}
+      WRT_REPO: https://github.com/${{ matrix.SOURCE }}.git
+      WRT_BRANCH: ${{ matrix.BRANCH }}
+      WRT_SOURCE: ${{ matrix.SOURCE }}
+      WRT_PACKAGE: ${{ inputs.PACKAGE }}
+      WRT_TEST: ${{ inputs.TEST || false }}

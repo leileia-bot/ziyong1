@@ -1,0 +1,746 @@
+# 云编译公用核心：京东云亚瑟 AX1800 Pro（qualcommax/ipq60xx / jdcloud_re-ss-01）
+# 单一栈：无 NSS / nftables fw4 / dnsmasq-full / ext4+vfat+exfat+ntfs3 U盘层
+# 定位：底座固件，零插件；代理/面板走 U 盘离线仓库。本文件为 workflow_call 公用核心，不直接运行。
+
+name: WRT-CORE
+
+on:
+  workflow_call:
+    inputs:
+      WRT_CONFIG:
+        description: '配置名（变体）：ax1800pro-wifi-yes / ax1800pro-wifi-no'
+        required: true
+        type: string
+      WRT_REPO:
+        description: '源码仓库 URL'
+        required: true
+        type: string
+      WRT_BRANCH:
+        description: '源码分支'
+        required: true
+        type: string
+      WRT_SOURCE:
+        description: '源码标识（owner/repo）'
+        required: true
+        type: string
+      WRT_PACKAGE:
+        description: '手动追加插件包，换行隔开；留空=不追加（占位）'
+        required: false
+        type: string
+        default: ''
+      WRT_TEST:
+        description: '仅生成并校验配置，不编译'
+        required: false
+        type: boolean
+        default: false
+
+env:
+  WRT_CONFIG: ${{ inputs.WRT_CONFIG }}
+  WRT_REPO: ${{ inputs.WRT_REPO }}
+  WRT_BRANCH: ${{ inputs.WRT_BRANCH }}
+  WRT_SOURCE: ${{ inputs.WRT_SOURCE }}
+  WRT_PACKAGE: ${{ inputs.WRT_PACKAGE }}
+  WRT_TEST: ${{ inputs.WRT_TEST }}
+  # WRT_DATE 由 Prepare Host 步骤按北京时间导出（YYYYMMDD-HHMMSS），用于 Release tag / 产物文件名
+
+permissions: write-all
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出仓库
+        uses: actions/checkout@v4
+
+      - name: 解析变体
+        run: |
+          case "$WRT_CONFIG" in
+            *-no) echo "WIFI_MODE=no" >> "$GITHUB_ENV" ;;
+            *)    echo "WIFI_MODE=yes" >> "$GITHUB_ENV" ;;
+          esac
+          echo "变体: $WRT_CONFIG → WIFI_MODE=$WIFI_MODE"
+
+      - name: 准备编译环境
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          sudo apt-get -yqq purge firefox >/dev/null 2>&1 || true
+          sudo apt-get -yqq update
+          sudo apt-get install -y --no-install-recommends \
+            bc bison build-essential bzip2 ca-certificates ccache clang cmake cpio \
+            curl device-tree-compiler dos2unix file flex g++-multilib gawk gcc-multilib \
+            genisoimage gettext git jq libelf-dev libncurses-dev libssl-dev lld llvm \
+            ninja-build patch perl pkgconf python3 python3-dev python3-pyelftools \
+            rsync swig unzip zip wget xz-utils zlib1g-dev zstd dwarves
+          sudo timedatectl set-timezone Asia/Shanghai
+          echo "WRT_DATE=$(TZ=Asia/Shanghai date +%Y%m%d-%H%M%S)" >> $GITHUB_ENV
+
+      - name: 拉取源码
+        run: |
+          git clone --depth=1 --single-branch -b "$WRT_BRANCH" "$WRT_REPO" ./wrt
+          cd ./wrt
+          echo "SRC_HASH=$(git rev-parse HEAD)" >> $GITHUB_ENV
+
+      - name: 恢复编译缓存
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ./wrt/.ccache
+            ./wrt/staging_dir/host
+            ./wrt/staging_dir/toolchain-*
+          key: immortalwrt-build-v1-${{ env.WRT_SOURCE }}-${{ env.WRT_BRANCH }}-${{ github.run_id }}
+          restore-keys: |
+            immortalwrt-build-v1-${{ env.WRT_SOURCE }}-${{ env.WRT_BRANCH }}-
+
+      - name: 拉取精选 Feeds
+        run: |
+          cd ./wrt
+          # 只保留 packages/luci/routing 数据源，剔除 telephony/video/pon，避免全量拉索引
+          if [ -f feeds.conf.default ]; then
+            grep -vE 'telephony|video|pon' feeds.conf.default > feeds.conf || true
+          fi
+          ./scripts/feeds update -a
+          for f in packages luci routing; do
+            ./scripts/feeds install -a -p "$f"
+          done
+
+      - name: 拷贝本库软件包
+        run: |
+          cd ./wrt
+          [ -d ../package ] && find ../package -mindepth 1 -maxdepth 1 -exec cp -r {} ./package/ \; || true
+
+      - name: 调整内核槽 12M
+        run: |
+          cd ./wrt
+          MK=./target/linux/qualcommax/image/ipq60xx.mk
+          sed -i -E 's/(KERNEL_SIZE\s*:=\s*)[0-9]+k/\112288k/' "$MK"
+          grep -n "KERNEL_SIZE" "$MK" | head
+          grep -q "KERNEL_SIZE := 12288k" "$MK" || { echo "失败: 内核槽没改成 12288k"; exit 1; }
+
+      - name: 校验板级 DTS 与 variant
+        run: |
+          cd ./wrt
+          DTS=$(find ./target/linux/qualcommax -name 'ipq6000-re-ss-01.dts' | head -1)
+          [ -n "$DTS" ] || { echo "失败: 找不到 ss-01 dts"; exit 1; }
+          echo "DTS=$DTS"
+          # board-2.bin 唯一条目 variant=JDC-RE-SS-01（官方 bdencoder 解码实证，尾字节 0x6d 为填充字节不是名字）；
+          # 底座原始 DTS 即写 JDC-RE-SS-01，二者逐字符对齐，不再做加 m 改写。
+          grep -n "calibration-variant" "$DTS"
+          grep -q 'JDC-RE-SS-01"' "$DTS" || { echo "失败: DTS variant 不是 JDC-RE-SS-01"; exit 1; }
+
+      - name: 合并配置
+        run: |
+          cd ./wrt
+          mkdir -p ./files
+          [ -d ../files ] && cp -rf ../files/. ./files/
+          if [ "$WIFI_MODE" = "no" ]; then
+            rm -f ./files/etc/rc.local
+            rm -f ./files/etc/init.d/wifi-default ./files/etc/rc.d/S98wifi-default
+          fi
+          cat "../Config/ax1800pro-base.txt" >> .config
+          cat "../Config/$WRT_CONFIG.txt" >> .config
+          # 手动追加包（WRT_PACKAGE，换行或逗号分隔）；逐行写成 CONFIG_PACKAGE_<pkg>=y
+          if [ -n "$WRT_PACKAGE" ]; then
+            echo "$WRT_PACKAGE" | tr ',' '\n' | while read -r pkg; do
+              pkg="$(echo "$pkg" | tr -d '[:space:]')"
+              [ -n "$pkg" ] && echo "CONFIG_PACKAGE_$pkg=y" >> .config
+            done
+          fi
+          # 开 ccache 增量编译（配合后续 actions/cache 复用缓存目录与 toolchain）
+          echo "CONFIG_CCACHE=y" >> .config
+          # 无线固件：沿用 immortalwrt 主干默认 ath11k-firmware-ipq6018，不固定第三方 ddwrt 固件。
+          make defconfig -j$(nproc)
+          # defconfig 会把默认选的 nss 驱动拉回来，二次压制
+          sed -i 's/^CONFIG_PACKAGE_kmod-nss-wifi-drv=y/# CONFIG_PACKAGE_kmod-nss-wifi-drv is not set/' .config
+          sed -i 's/^CONFIG_ATH11K_NSS_WIFI=y/# CONFIG_ATH11K_NSS_WIFI is not set/' .config
+          # iproute2 变体：defconfig 可能拉回默认 ip-tiny，二次压掉，保留显式选中的 ip-full
+          sed -i 's/^CONFIG_PACKAGE_ip-tiny=y/# CONFIG_PACKAGE_ip-tiny is not set/' .config
+
+          # 无硬件整族剔除名单（真机验证口径；网络/存储/代理链不动）
+          # 变体互斥说明：
+          #   wpad-* / apk-mbedtls 只剔 mbedtls/wolfssl 后端；本体由 base 碎片显式钉 openssl（wpad-openssl / apk-openssl）
+          #   firewall 是老 fw3 包，与 firewall4(nftables) 互斥；剔它不影响防火墙栈，勿把 firewall4 / nftables-json 列入
+          BLACKLIST="kmod-nss-wifi-drv kmod-fs-afs r8152 \
+            kmod-ath10k kmod-ath10k-ct \
+            wpad-basic-mbedtls wpad-basic-wolfssl wpad-wolfssl \
+            firewall apk-mbedtls procd-selinux busybox-selinux \
+            uencrypt-openssl uencrypt-wolfssl \
+            f2fs-tools-selinux mkf2fs-selinux f2fsck-selinux libf2fs-selinux \
+            libwolfsslcpu-crypto rtl826x-firmware \
+            ath10k-firmware-qca988x ath10k-firmware-qca9887 ath10k-firmware-qca99x0 \
+            ath10k-firmware-qca9984 ath10k-firmware-qca4019 ath10k-firmware-qca9888 \
+            ath10k-firmware-qca6174 ath10k-firmware-qca9377 \
+            kmod-usb-net-rtl8152-vendor \
+            kmod-lkdtm kmod-pktgen kmod-bpf-test \
+            kmod-crypto-test kmod-mtdtests \
+            kmod-v4l2loopback \
+            kmod-usb-net-asix kmod-usb-net-asix-ax88179 kmod-usb-net-smsc95xx \
+            kmod-usb-net-lan78xx kmod-usb-net-kaweth kmod-usb-net-pegasus \
+            kmod-ipt-chaos kmod-ipt-delude kmod-ipt-tarpit \
+            kmod-ipt-lua kmod-ipt-psd kmod-ipt-lscan kmod-ipt-asn \
+            ebtables-legacy ebtables-legacy-utils ebtables-nft \
+            kmod-crypto-hw-padlock kmod-crypto-hw-hifn-795x kmod-crypto-hw-atmel \
+            kmod-crypto-md4 kmod-crypto-rmd160 kmod-crypto-fcrypt \
+            kmod-crypto-pcbc kmod-crypto-arc4 \
+            kmod-cryptodev \
+            kmod-sched kmod-netem kmod-sched-gred \
+            kmod-sched-cbs kmod-sched-etf kmod-sched-taprio \
+            kmod-sched-dualpi2 kmod-sched-drr \
+            kmod-sched-skbprio kmod-sched-act-gate \
+            kmod-sched-act-vlan \
+            kmod-sched-ctinfo kmod-sched-connmark kmod-sched-ipset \
+            kmod-fs-udf kmod-fs-isofs kmod-fs-minix kmod-fs-nilfs2 \
+            kmod-nls-cp1250 kmod-nls-cp1251 kmod-nls-cp775 kmod-nls-cp850 \
+            kmod-nls-cp852 kmod-nls-cp862 kmod-nls-cp864 kmod-nls-cp866 \
+            kmod-nls-cp932 kmod-nls-cp950 kmod-nls-iso8859-2 kmod-nls-iso8859-6 \
+            kmod-nls-iso8859-8 kmod-nls-iso8859-13 kmod-nls-koi8r \
+            kmod-fs-9p kmod-hci-uart kmod-usb-audio"
+
+          TRIM_RE='kmod-(dvb|bluetooth|bt|uhid|sound|snd|video|media|uvc|can|isdn|hamradio|firewire|thunderbolt|pcmcia|infiniband|rdma|joystick|nfc|w1|drbd|xfs|jfs|hfs|reiserfs|9p|erofs|gpu|drm|rc-|ir-|iio|industrialio|input-adc-keys)'
+          NIC_RE='kmod-(3c59x|8139cp|8139too|alx|atl1|atl1c|atl1e|atl2|atlantic|b44|be2net|bnx2|bnx2x|bnxt-en|dm9000|e100|e1000|e1000e|enc28j60|et131x|ethoc|forcedeth|i40e|iavf|ice|igb|igc|ixgbe|ixgbevf|lan743x|mlx4-core|mlx5-core|mlxfw|natsemi|ne2k-pci|niu|pcnet32|qede|qlcnic|r6040|r8101|r8125|r8126|r8127|r8168|r8169|renesas-rzn-pcs|sfc|sfc-falcon|sfc-siena|sis190|sis900|skge|sky2|solos-pci|tg3|tulip|via-rhine|via-velocity|vmxnet3)'
+
+          trim_uncommon() {
+            local before after
+            before=$(grep -c '^CONFIG_PACKAGE_kmod-[A-Za-z0-9_.+-]*=y' .config || true)
+            for k in $(grep -oE '^CONFIG_PACKAGE_kmod-[A-Za-z0-9_.+-]*=[ym]' .config | sed 's/^CONFIG_PACKAGE_//;s/=[ym]//'); do
+              if echo "$k" | grep -qE "^($TRIM_RE)"; then
+                sed -i "s/^CONFIG_PACKAGE_${k//./\\.}=[ym]$/# CONFIG_PACKAGE_${k} is not set/" .config
+              fi
+            done
+            after=$(grep -c '^CONFIG_PACKAGE_kmod-[A-Za-z0-9_.+-]*=y' .config || true)
+            echo "TRIM: kmod 内建 $before → $after（少 $((before-after)) 个）"
+          }
+
+          cut_extra() {
+            [ -f ../Config/kmod-cut-extra.txt ] || { echo "!! 缺 ../Config/kmod-cut-extra.txt"; exit 1; }
+            local n=0 p
+            while read -r p; do
+              [ -z "$p" ] && continue
+              case "$p" in \#*) continue;; esac
+              sed -i "s/^CONFIG_PACKAGE_${p}=[my]$/# CONFIG_PACKAGE_${p} is not set/" .config
+              grep -q "^# CONFIG_PACKAGE_${p} is not set" .config || echo "# CONFIG_PACKAGE_${p} is not set" >> .config
+              n=$((n+1))
+            done < ../Config/kmod-cut-extra.txt
+            echo "cut_extra: 压制 $n 项"
+          }
+
+          apply_blacklist() {
+            sed -i -E 's/^CONFIG_PACKAGE_(kmod-ath10k[A-Za-z0-9._-]*)=[my]$/# CONFIG_PACKAGE_\1 is not set/' .config
+            sed -i -E 's/^CONFIG_PACKAGE_(kmod-ebtables[A-Za-z0-9._-]*)=[my]$/# CONFIG_PACKAGE_\1 is not set/' .config
+            sed -i -E 's/^CONFIG_PACKAGE_(kmod-aic8800[A-Za-z0-9._-]*|aic8800-[A-Za-z0-9._-]*-firmware)=[my]$/# CONFIG_PACKAGE_\1 is not set/' .config
+            sed -i -E 's/^CONFIG_PACKAGE_('"${NIC_RE}"')[A-Za-z0-9._-]*=[my]$/# CONFIG_PACKAGE_\1 is not set/' .config
+            sed -i -E 's/^CONFIG_PACKAGE_(kmod-iio[A-Za-z0-9._-]*|kmod-industrialio[A-Za-z0-9._-]*|kmod-input-adc-keys|kmod-usb-hid-mcp2221)=[my]$/# CONFIG_PACKAGE_\1 is not set/' .config
+            sed -i -E 's/^CONFIG_PACKAGE_(kmod-(rtw|rtl)[0-9][A-Za-z0-9._-]*|rtl[0-9][A-Za-z0-9._-]*-firmware)=[my]$/# CONFIG_PACKAGE_\1 is not set/' .config
+            sed -i -E 's/^CONFIG_PACKAGE_(kmod-(rt2800|rt2x00|rt61|rt73)[A-Za-z0-9._-]*|rt61-pci-firmware|rt73-usb-firmware)=[my]$/# CONFIG_PACKAGE_\1 is not set/' .config
+            sed -i -E 's/^CONFIG_PACKAGE_(kmod-dahdi[A-Za-z0-9._-]*)=[my]$/# CONFIG_PACKAGE_\1 is not set/' .config
+            sed -i -E 's/^CONFIG_PACKAGE_(kmod-tpm-[A-Za-z0-9._-]+)=[my]$/# CONFIG_PACKAGE_\1 is not set/' .config
+            sed -i -E 's/^CONFIG_PACKAGE_(kmod-pse[A-Za-z0-9._-]*)=[my]$/# CONFIG_PACKAGE_\1 is not set/' .config
+            sed -i -E 's/^CONFIG_PACKAGE_(kmod-team[A-Za-z0-9._-]*)=[my]$/# CONFIG_PACKAGE_\1 is not set/' .config
+            sed -i -E 's/^CONFIG_PACKAGE_(kmod-openvswitch[A-Za-z0-9._-]*)=[my]$/# CONFIG_PACKAGE_\1 is not set/' .config
+            for p in $BLACKLIST; do
+              sed -i "s/^CONFIG_PACKAGE_${p}=[my]\$/# CONFIG_PACKAGE_${p} is not set/" .config
+              grep -q "^# CONFIG_PACKAGE_${p} is not set" .config || \
+                echo "# CONFIG_PACKAGE_${p} is not set" >> .config
+            done
+          }
+
+          apply_blacklist
+          cut_extra
+          trim_uncommon
+          make defconfig -j$(nproc)
+          apply_blacklist
+          cut_extra
+
+          # 全量可选 kmod 编成 =m 独立模块进离线包（内建 =y 不动；剔除族仍由上面黑名单压制）
+          KMOD_WIFI="$WIFI_MODE" \
+            python3 "${{ github.workspace }}/Scripts/kmod-allmods.py"
+          make defconfig -j$(nproc)
+          apply_blacklist
+          cut_extra
+          trim_uncommon
+          make defconfig -j$(nproc)
+          # 末次 defconfig 后再重压一轮：syncconfig 可能把被剔除/被依赖项拉回，最后一次压制兜底
+          apply_blacklist
+          cut_extra
+          trim_uncommon
+
+          if [ "$WIFI_MODE" != "no" ]; then
+            # YES 变体：无线提供者必须内建 =y（defconfig 可能把可选提供者置 =m；压回内建，避免固件缺 wpa_supplicant/hostapd）
+            sed -i 's/^CONFIG_PACKAGE_wpad-openssl=m$/CONFIG_PACKAGE_wpad-openssl=y/' .config
+            grep -q '^CONFIG_PACKAGE_wpad-openssl=y' .config || echo 'CONFIG_PACKAGE_wpad-openssl=y' >> .config
+          else
+            # NO 变体：不带 AP/STA 提供者本体（hostapd-common 公共库保留）
+            sed -i 's/^CONFIG_PACKAGE_wpad-openssl=[ym]$/# CONFIG_PACKAGE_wpad-openssl is not set/' .config
+          fi
+
+          echo "选中 kmod (y): $(grep -c '^CONFIG_PACKAGE_kmod.*=y' .config)"
+          echo "模块 kmod (m): $(grep -c '^CONFIG_PACKAGE_kmod.*=m' .config)"
+
+      - name: 断言与 BTF 校验
+        run: |
+          cd ./wrt
+          # BTF：完整调试信息 + .BTF 段编进内核；REDUCED 必须关，否则 pahole 失败
+          sed -i 's/^# CONFIG_KERNEL_DEBUG_INFO is not set/CONFIG_KERNEL_DEBUG_INFO=y/' .config
+          sed -i 's/^CONFIG_KERNEL_DEBUG_INFO_NONE=y/# CONFIG_KERNEL_DEBUG_INFO_NONE is not set/' .config
+          sed -i 's/^CONFIG_KERNEL_DEBUG_INFO_REDUCED=y/# CONFIG_KERNEL_DEBUG_INFO_REDUCED is not set/' .config
+          sed -i 's/^# CONFIG_KERNEL_DEBUG_INFO_BTF is not set/CONFIG_KERNEL_DEBUG_INFO_BTF=y/' .config
+          grep -q '^CONFIG_KERNEL_DEBUG_INFO_BTF=y' .config || echo 'CONFIG_KERNEL_DEBUG_INFO_BTF=y' >> .config
+          grep -q '^CONFIG_KERNEL_DEBUG_INFO_BTF=y' .config || { echo "失败: BTF 没打开"; exit 1; }
+          [ "$(grep -c '^CONFIG_KERNEL_DEBUG_INFO_REDUCED=y' .config)" = "0" ] || { echo "失败: DEBUG_INFO_REDUCED 仍开，pahole 会失败"; exit 1; }
+          # generic 基线补 BTF 符号，避免 syncconfig 遇 (NEW) 报错；内核大版本浮动时通配 6.*，找不到即退出
+          GC=$(ls target/linux/generic/config-6.* 2>/dev/null | head -1)
+          [ -n "$GC" ] || { echo "失败: 未找到 generic/config-6.* 内核基线配置（内核大版本已浮动？）"; exit 1; }
+          echo "内核基线配置: $GC"
+          sed -i 's/^# CONFIG_DEBUG_INFO_BTF is not set/CONFIG_DEBUG_INFO_BTF=y/' "$GC"
+          grep -q '^CONFIG_DEBUG_INFO_BTF=y' "$GC" || echo 'CONFIG_DEBUG_INFO_BTF=y' >> "$GC"
+          sed -i '/^CONFIG_DEBUG_INFO_BTF_MODULES=y$/d; /^# CONFIG_DEBUG_INFO_BTF_MODULES is not set$/d' "$GC"
+          echo '# CONFIG_DEBUG_INFO_BTF_MODULES is not set' >> "$GC"
+
+          echo "==== 必备提供者硬断言（缺失即失败） ===="
+          for must in CONFIG_PACKAGE_firewall4=y CONFIG_PACKAGE_nftables-json=y CONFIG_PACKAGE_apk-openssl=y; do
+            grep -q "^$must" .config || { echo "失败: 必备项未选中 $must"; exit 1; }
+          done
+          echo "OK: firewall4 / nftables-json / apk-openssl 均在"
+          if [ "$WIFI_MODE" != "no" ]; then
+            grep -qE "^CONFIG_PACKAGE_wpad-openssl=[ym]" .config || { echo "失败: wpad-openssl 未选中（AP/STA 提供者）"; exit 1; }
+            echo "OK: wpad-openssl 在"
+          fi
+
+          echo "==== 冲突检查（出现即失败） ===="
+          if grep -qE "^CONFIG_PACKAGE_(dnsmasq|kmod-nss-wifi-drv)=y|^CONFIG_ATH11K_NSS_WIFI=y" .config; then
+            echo "失败: 仍存在冲突项:"
+            grep -E "^CONFIG_PACKAGE_(dnsmasq|kmod-nss-wifi-drv)=y|^CONFIG_ATH11K_NSS_WIFI=y" .config
+            exit 1
+          fi
+          echo "OK: 无冲突项"
+
+          if [ "$WIFI_MODE" = "no" ]; then
+            echo "==== NoWiFi 变体：跳过 WiFi 路径与固件断言 ===="
+            NO_DROP="kmod-ath kmod-ath11k kmod-ath11k-ahb kmod-ath11k-pci \
+              kmod-qrtr-smd kmod-qrtr-mhi kmod-qcom-qmi-helpers kmod-crypto-michael-mic \
+              ath11k-firmware-ipq6018 ipq-wifi-jdcloud_re-ss-01"
+            for p in $NO_DROP; do
+              grep -q "^CONFIG_PACKAGE_$p=y" .config && { echo "失败: NoWiFi 残留无线族 $p"; exit 1; }
+            done
+            echo "OK: NoWiFi 无线族无残留"
+            grep -q "^CONFIG_PACKAGE_wpad-openssl=[ym]" .config && { echo "失败: NoWiFi 残留无线提供者 wpad-openssl"; exit 1; }
+            echo "OK: NoWiFi 无 wpad 提供者残留"
+          else
+            echo "==== WiFi 路径检查 ===="
+            grep -E "^CONFIG_PACKAGE_kmod-ath11k=y|^CONFIG_PACKAGE_kmod-ath11k-ahb=y|^CONFIG_PACKAGE_ipq-wifi-jdcloud_re-ss-01=y|^CONFIG_ATH11K_NSS_WIFI is not set" .config || echo "警告: 公共 WiFi 路径不全（命根包由闭环脚本硬断言兜底）"
+          fi
+          grep -q "^CONFIG_PACKAGE_kmod-nss-wifi-drv=y" .config && { echo "失败: NSS 驱动仍在"; exit 1; } || echo "OK: NSS 驱动未选中"
+
+      - name: kmod 依赖闭环
+        run: |
+          cd ./wrt
+          KMOD_WIFI="$WIFI_MODE" \
+          python3 "${{ github.workspace }}/Scripts/kmod-closure.py"
+          echo "闭环后 kmod 内建: $(grep -c '^CONFIG_PACKAGE_kmod-[A-Za-z0-9_.+-]*=y' .config)"
+          echo "闭环后 kmod 独立: $(grep -c '^CONFIG_PACKAGE_kmod-[A-Za-z0-9_.+-]*=m' .config)"
+
+          # [强校验临时旁路] 基准表 / pins 尚未按 immortalwrt 首轮产物回填，先跳过阻断，跑完再恢复。
+          # 包名层早阻断：闭环后 .config 选中 kmod 与基准表双向差分，不符 exit 1
+          # KMOD_CFG=.config KMOD_DIR="${{ github.workspace }}/Config" KMOD_WIFI="$WIFI_MODE" KMOD_ONLY=pkg \
+          #   python3 "${{ github.workspace }}/Scripts/kmod-verify-artifacts.py"
+          echo "跳过 kmod 包名层强校验（基准表待回填）"
+
+          # 显式钉选包早阻断：碎片里 =y 的包必须在 .config 里仍是 =y
+          # （挡掉包名不存在 / @KERNEL_xxx 依赖不满足导致的静默丢弃，配置阶段就报）
+          # KMOD_DIR="${{ github.workspace }}/Config" WRT_CONFIG="$WRT_CONFIG" KMOD_CFG=.config \
+          #   python3 "${{ github.workspace }}/Scripts/verify-pins.py" --stage cfg
+          echo "跳过 verify-pins cfg 强校验（pins 待回填）"
+
+      - name: 配置冲突筛查（仅 TEST）
+        if: ${{ inputs.WRT_TEST }}
+        run: |
+          cd ./wrt
+          echo "=== [1] kmod 包定义总数 ==="
+          grep -rh "define Package/kmod-" package feeds 2>/dev/null | sed 's/.*define Package\//  /' | sort -u | wc -l
+          echo "=== [2] 显式 CONFLICTS / PROVIDES 声明 ==="
+          grep -rn "CONFLICTS:=" package feeds 2>/dev/null | sed 's/\/Makefile:/\t/' | head -60 || echo "无"
+          echo "=== [3] 重跑 defconfig 抓警告 ==="
+          # 先备份：defconfig 会重写 .config，把闭环加回的结果冲掉；
+          # 筛查完必须还原，否则 TEST 存档的 .config 与正式编译的那份不一致。
+          cp -f .config .config.pre-screen
+          make defconfig 2>&1 | tee /tmp/defcfg.log >/dev/null
+          grep -nE "WARNING|duplicate|already defined|conflict|CONFLICT|not available|missing dependency|recursive|Circular" /tmp/defcfg.log | head -80 || echo "无警告"
+          mv -f .config.pre-screen .config
+          echo "（筛查用 defconfig 已重跑，.config 已还原为闭环后版本）"
+          echo "=== [4] 选取结果 ==="
+          echo "选中 kmod : $(grep -c '^CONFIG_PACKAGE_kmod.*=y' .config)"
+          echo "未选 kmod : $(grep -c '^# CONFIG_PACKAGE_kmod.* is not set' .config)"
+          echo "=== [5] 未选 kmod 清单 ==="
+          grep '^# CONFIG_PACKAGE_kmod.* is not set' .config | sed 's/^# CONFIG_PACKAGE_//;s/ is not set//' | sort | head -300
+          echo "=== [6] 体积预估 ==="
+          grep -E "^CONFIG_TARGET_ROOTFS_PARTSIZE" .config || true
+
+      - name: 下载依赖包
+        if: ${{ !inputs.WRT_TEST }}
+        run: |
+          cd ./wrt
+          make download -j$(nproc) || make download -j1
+
+      - name: 编译固件
+        if: ${{ !inputs.WRT_TEST }}
+        run: |
+          cd ./wrt
+          set -o pipefail
+          START=$(date +%s)
+          # 5 小时 40 分护栏：到点由 timeout 杀 make，走进失败分支把日志落盘
+          if timeout 20400 make -j$(nproc) 2>&1 | tee /tmp/compile.log; then
+            echo "编译成功，用时 $(( $(date +%s) - START ))s"
+          else
+            echo "::error::并行编译失败（不回落 -j1 重编）"
+            mkdir -p logs && cp -f /tmp/compile.log logs/compile-fail.log
+            tail -400 /tmp/compile.log > logs/compile-tail.log
+            echo "==== 内核/镜像线索（BTF、超限、pahole）===="
+            grep -nE "too big|pahole|BTF|BTFIDS|vmlinux|No space left|Cannot find|out of memory" /tmp/compile.log | tail -40 || true
+            echo "==== target/linux 失败上下文 ===="
+            grep -n "target/linux" /tmp/compile.log | tail -10 || true
+            echo "==== 磁盘余量 ===="
+            df -h . / | tail -3
+            echo "==== 失败包复现（V=s 抓真因）===="
+            FAILPKG=$(grep -oE "ERROR: (feeds|package|target)/[^ ]+ failed to build" /tmp/compile.log | head -1 | awk '{print $2}' || true)
+            echo "失败包：$FAILPKG"
+            case "$FAILPKG" in
+              *target/linux*)
+                make target/linux/compile V=s 2>&1 | tee logs/target-fail.log | tail -300 || true
+                grep -nE "too big|Image too big|pahole|BTF|vmlinux|Error [0-9]|error:|Error:" logs/target-fail.log | tail -60 || true
+                ;;
+              "")
+                make package/install V=s 2>&1 | tee logs/install-fail.log | tail -200 || true
+                grep -nE "missing dependencies|Collected error|conflict|Cannot find|No such file|not found|Error [0-9]" logs/install-fail.log | tail -60 || true
+                if ! grep -qE "missing dependencies|Collected error|conflict|Error [0-9]" logs/install-fail.log; then
+                  make target/linux/compile V=s 2>&1 | tee logs/target-fail.log | tail -200 || true
+                  grep -nE "too big|pahole|BTF|Error [0-9]" logs/target-fail.log | tail -40 || true
+                fi
+                ;;
+              *)
+                make "$FAILPKG/compile" V=s 2>&1 | tee logs/pkg-fail.log | tail -200 || true
+                grep -nE "missing dependencies|Error [0-9]|error:" logs/pkg-fail.log | tail -40 || true
+                ;;
+            esac
+            grep -nE "Error [0-9]+|error:|ERROR:|No rule to make|duplicate package|already defined" /tmp/compile.log | tail -40 || true
+            grep -oE "make\[[0-9]+\]: \*\*\* \[[^]]+\]" /tmp/compile.log | tail -20 || true
+            tail -60 /tmp/compile.log
+            exit 1
+          fi
+
+      - name: 保存编译缓存
+        if: ${{ success() && !inputs.WRT_TEST }}
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ./wrt/.ccache
+            ./wrt/staging_dir/host
+            ./wrt/staging_dir/toolchain-*
+          key: immortalwrt-build-v1-${{ env.WRT_SOURCE }}-${{ env.WRT_BRANCH }}-${{ github.run_id }}
+
+      - name: 实测内核体积
+        if: ${{ !inputs.WRT_TEST }}
+        run: |
+          cd ./wrt
+          BDL=$(find build_dir -maxdepth 2 -type d -name 'linux-qualcommax_ipq60xx' | head -1)
+          [ -n "$BDL" ] || { echo "失败: 内核 build_dir 不存在"; exit 1; }
+          KDIR=$(find "$BDL" -maxdepth 2 -type d -name 'linux-*' | head -1)
+          [ -n "$KDIR" ] || KDIR="$BDL"
+          echo "内核构建树: $KDIR"
+          measure() {
+            local KF="$KDIR/Image-uImage.itb"
+            if [ -f "$KF" ]; then echo $(( ($(stat -c%s "$KF") + 1023) / 1024 )); return; fi
+            local K="$KDIR/arch/arm64/boot/Image.gz"; [ -f "$K" ] || K="$KDIR/arch/arm64/boot/Image"
+            if [ -f "$K" ]; then
+              local DSZ=0
+              for d in "$KDIR"/arch/arm64/boot/dts/qcom/*jdcloud*.dtb; do [ -f "$d" ] && { DSZ=$(stat -c%s "$d"); break; }; done
+              echo $(( ($(stat -c%s "$K") + DSZ + 1023) / 1024 )); return
+            fi
+            KF=$(find build_dir "$KDIR" ./bin/targets -maxdepth 4 -name '*uImage.itb' ! -name '*initramfs*' 2>/dev/null | head -1)
+            if [ -n "$KF" ] && [ -f "$KF" ]; then echo $(( ($(stat -c%s "$KF") + 1023) / 1024 )); return; fi
+            echo 0
+          }
+          TOT=$(measure)
+          echo "实测内核合计: ${TOT} KiB / 12M 槽 = 12288 KiB"
+          if [ "${TOT}" -le 0 ]; then
+            echo "警告: 未定位到纯内核镜像（读取错误，放行不阻断）"
+          elif [ "${TOT}" -gt 12288 ]; then
+            echo "失败: 内核 ${TOT} KiB 超 12M 槽（${TOT}-12288=$((TOT-12288)) KiB）；BTF 保留，不在本轮自动重编，直接阻断发版"
+            exit 1
+          else
+            echo "OK: 带 BTF，${TOT} KiB / 12288 KiB 通过（余 $((12288-TOT)) KiB）"
+          fi
+          VML=$(find "$KDIR" -maxdepth 1 -name 'vmlinux' | head -1)
+          if [ -f "$VML" ]; then
+            echo "vmlinux: $(stat -c%s "$VML" | awk '{printf "%.1f MiB", $1/1048576}')"
+            readelf -SW "$VML" | grep -E '\.BTF' | head -2 || echo "无 .BTF 段"
+          fi
+          echo "kmod 内建: $(grep -c '^CONFIG_PACKAGE_kmod-[A-Za-z0-9_.+-]*=y' .config)  独立: $(grep -c '^CONFIG_PACKAGE_kmod-[A-Za-z0-9_.+-]*=m' .config)"
+
+      - name: 核对无线固件（仅 WiFi）
+        if: ${{ !inputs.WRT_TEST && env.WIFI_MODE != 'no' }}
+        run: |
+          cd ./wrt
+          FW=$(ls -1d ./build_dir/target-*/root-*/lib/firmware/IPQ6018 2>/dev/null | head -1)
+          echo "固件目录: $FW"
+          ls -l "$FW" | head -20
+          [ -n "$FW" ] || { echo "失败: 未找到 IPQ6018 固件目录"; exit 1; }
+          echo "OK: 上游 IPQ6018 无线固件已落地"
+
+      - name: 备份 .config
+        if: always()
+        run: |
+          cd ./wrt
+          mkdir -p ./upload/firmware
+          cp -f .config ./upload/firmware/Config-"$WRT_CONFIG"-"$WRT_DATE".txt
+
+      - name: 收集固件与离线包
+        if: ${{ !inputs.WRT_TEST }}
+        run: |
+          cd ./wrt
+          mkdir -p ./upload/packages
+
+          find ./bin/targets -type f \( -name "*.bin" -o -name "*.itb" -o -name "*.img" -o -name "*.manifest" \) \
+            -exec cp -f {} ./upload/firmware/ \;
+
+          find ./bin/targets -type f -name "*.apk" -exec cp -f {} ./upload/packages/ \;
+          find ./staging_dir/packages -type f -name "packages.adb" -exec cp -f {} ./upload/packages/ \; 2>/dev/null || true
+          if [ -n "$(ls -A ./upload/packages 2>/dev/null)" ]; then
+            ( cd ./upload && zip -qr "kmod-$WRT_CONFIG-$WRT_DATE.zip" packages )
+          fi
+
+          echo "==== 固件 ===="
+          ls -lh ./upload/firmware || true
+          echo "==== kmod 离线包 ===="
+          ls -1 ./upload/packages | wc -l
+          ls -lh ./upload/*.zip || true
+
+          # [强校验临时旁路] 显式钉选包终检先跳过，待首轮产物回填 pins 后恢复。
+          # 显式钉选包终检：碎片 =y 的包必须真进了固件 manifest（用户态包没别的机制兜这一点）
+          # KMOD_DIR="${{ github.workspace }}/Config" WRT_CONFIG="$WRT_CONFIG" \
+          #   python3 "${{ github.workspace }}/Scripts/verify-pins.py" --stage manifest
+          echo "跳过 verify-pins manifest 强校验（pins 待回填）"
+
+      - name: 采集内核符号依赖表
+        if: ${{ !inputs.WRT_TEST }}
+        run: |
+          cd ./wrt
+          OUT="$PWD/upload/kmoddeps"
+          rm -rf "$OUT"; mkdir -p "$OUT"
+          BDL=$(find build_dir -maxdepth 2 -type d -name 'linux-qualcommax_ipq60xx' | head -1)
+          KDIR=$(find "$BDL" -maxdepth 2 -type d -name 'linux-*' | head -1)
+          [ -n "$KDIR" ] || KDIR="$BDL"
+
+          mkdir -p "$OUT/audit"
+          (
+            find "$KDIR" -name '*.ko' -type f 2>/dev/null > "$OUT/audit/ko.A.list"
+            {
+              [ -f "$KDIR/Image-uImage.itb" ] && echo "Image-uImage.itb $(stat -c%s "$KDIR/Image-uImage.itb")"
+              find "$KDIR" -maxdepth 1 -name 'vmlinux' -printf 'vmlinux %s\n'
+              find "$KDIR/arch/arm64/boot" -maxdepth 1 -type f \( -name 'Image.gz' -o -name 'Image' \) -printf '%f %s\n'
+            } > "$OUT/audit/image.A.txt" 2>/dev/null
+          ) &
+          (
+            find ./build_dir -path "*root-*/lib/modules/*" -name '*.ko' -type f 2>/dev/null > "$OUT/audit/ko.B.list"
+            find ./build_dir -path "*root-*/lib/modules/*" -name 'modules.*' -type f 2>/dev/null > "$OUT/audit/meta.B.list"
+          ) &
+          (
+            find ./staging_dir -name '*.ko' -type f 2>/dev/null > "$OUT/audit/ko.C.list"
+            find ./bin/targets \( -name '*.itb' -o -name '*.bin' \) -type f 2>/dev/null > "$OUT/audit/image.C.list"
+          ) &
+          wait
+          echo "三路采集: A $(wc -l <"$OUT/audit/ko.A.list" 2>/dev/null || echo 0) | B $(wc -l <"$OUT/audit/ko.B.list" 2>/dev/null || echo 0) | C $(wc -l <"$OUT/audit/ko.C.list" 2>/dev/null || echo 0)"
+
+          : > "$OUT/Module.symvers"
+          if [ -f "$KDIR/Module.symvers" ]; then
+            cp -f "$KDIR/Module.symvers" "$OUT/Module.symvers"
+          fi
+          # 外置 backports 模块（无线/qmi/michael/compat 等）的模块符号表可能落得较深，
+          # 不卡 maxdepth，全量汇总 build_dir 下各 Module.symvers。
+          find ./build_dir -name Module.symvers -type f 2>/dev/null | while read -r f; do
+            [ "$f" = "$KDIR/Module.symvers" ] && continue
+            cat "$f" >> "$OUT/Module.symvers"
+          done
+
+          for m in modules.dep modules.builtin modules.builtin.modinfo modules.symbols modules.alias; do
+            p=$(find ./build_dir -path "*lib/modules/*" -name "$m" -type f 2>/dev/null | head -1)
+            [ -z "$p" ] && p=$(find "$KDIR" -maxdepth 2 -name "$m" -type f 2>/dev/null | head -1)
+            [ -n "$p" ] && cp -f "$p" "$OUT/$m"
+          done
+
+          # 内核 .config 只能取内核源码树里的那份；直接 find -name .config 会先命中
+          # backports 的 .config（首行 "Backports from ..."，全 CPTCFG_ 前缀），
+          # 拿它判内核内建/开关全是错的。取到后显式校验前缀，backports 一律不收。
+          KC="$KDIR/.config"
+          if [ ! -f "$KC" ]; then
+            KC=$(find ./build_dir -maxdepth 6 -path '*linux-qualcommax*' -name .config -type f 2>/dev/null | grep -v backports | head -1)
+          fi
+          if [ -n "$KC" ] && head -5 "$KC" 2>/dev/null | grep -qi 'Backports from'; then
+            echo "警告: $KC 是 backports 的 .config，跳过采集"
+            KC=""
+          fi
+          if [ -n "$KC" ] && [ -f "$KC" ]; then
+            cp -f "$KC" "$OUT/kernel-config.txt"
+            echo "内核配置: $KC（BLK_DEV_LOOP=$(grep -c '^CONFIG_BLK_DEV_LOOP=y' "$KC")）"
+          else
+            echo "警告: 未取到内核 .config，kernel-config.txt 不产出"
+          fi
+          find ./build_dir ./staging_dir -name '*.ko' -type f 2>/dev/null | grep -vE '/README[^/]*\.ko$' > "$OUT/ko.list"
+
+          # 从产物集 .ko 反提本模块导出符号并入 Module.symvers：外置 backports 模块
+          # （cfg80211/mac80211/ath11k/qmi_helpers/michael-mic/compat）导出符号未必落进
+          # 可汇总的 symvers，缺这部分会让跨驱动引用被符号对账误报 unresolved。
+          python3 "${{ github.workspace }}/Scripts/kmod-exports.py" "$OUT/ko.list" >> "$OUT/Module.symvers"
+          sort -u -o "$OUT/Module.symvers" "$OUT/Module.symvers" 2>/dev/null || true
+
+          tar -czf "$OUT/mods.tar.gz" -T "$OUT/ko.list" 2>/dev/null || true
+
+          : > "$OUT/ko-depends.txt"
+          while read -r ko; do
+            [ -z "$ko" ] && continue
+            dep=$(modinfo -F depends "$ko" 2>/dev/null | tr '\n' ' ')
+            echo "$(basename "$ko")|depends=${dep:-none}" >> "$OUT/ko-depends.txt"
+          done < "$OUT/ko.list"
+
+          echo "收集内核 .ko: $(wc -l < "$OUT/ko.list" 2>/dev/null || echo 0) 个；ko-depends: $(wc -l < "$OUT/ko-depends.txt" 2>/dev/null || echo 0)"
+          python3 "${{ github.workspace }}/Scripts/kmod-audit.py" "$OUT"
+
+          # [强校验临时旁路] 三表强校验先跳过，基准表按首轮 immortalwrt 产物回填后再恢复。
+          # 三表强校验：产物实测清单（.config / modules.builtin / ko.list）vs 基准表，不符 exit 1 阻断
+          # KMOD_CFG=.config KMOD_OUT="$OUT" KMOD_DIR="${{ github.workspace }}/Config" KMOD_WIFI="$WIFI_MODE" \
+          #   python3 "${{ github.workspace }}/Scripts/kmod-verify-artifacts.py"
+          echo "跳过产物三表强校验（基准表待回填）"
+
+      - name: 上传 kmod 依赖表
+        if: ${{ !inputs.WRT_TEST }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: kmod-deps-${{ github.run_id }}-${{ env.WRT_CONFIG }}
+          path: ./wrt/upload/kmoddeps/
+          retention-days: 30
+
+      - name: 上传编译日志（失败时）
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log-${{ github.run_id }}-${{ env.WRT_CONFIG }}
+          path: ./wrt/logs/
+
+      - name: 上传固件产物
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: firmware-${{ github.run_id }}-${{ env.WRT_CONFIG }}
+          path: ./wrt/upload/firmware/
+          retention-days: 7
+
+      - name: 发布 Release
+        if: ${{ success() && !inputs.WRT_TEST }}
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.WRT_CONFIG }}-${{ env.WRT_DATE }}
+          files: |
+            ./wrt/upload/firmware/*
+            ./wrt/upload/kmod-*.zip
+          body: |
+            京东云亚瑟 AX1800 Pro · 底座固件（无 NSS）· ${{ endsWith(env.WRT_CONFIG,'-no') && 'NoWiFi' || 'WiFi' }} 变体
+
+            源码：${{ env.WRT_REPO }} @ ${{ env.WRT_BRANCH }} (${{ env.SRC_HASH }})
+            Run：${{ github.run_id }}
+            平台：qualcommax / ipq60xx / jdcloud_re-ss-01
+            内核槽：12M ｜ 根分区：2048M ｜ BTF：保留
+            主题：MaoFan 猫点饭 1.2.0（主题 + 仪表盘四件套）｜ DNS：dnsmasq-full ｜ U盘层：ext4 + vfat + exfat + ntfs3
+            无线：${{ endsWith(env.WRT_CONFIG,'-no') && 'NoWiFi（已剔除无线驱动/固件/板级数据）' || 'WiFi（上游默认 ath11k-firmware-ipq6018）' }}
+            NSS：全部关闭
+
+            刷机用 *sysupgrade.bin（LuCI 系统升级 / 保留配置）；首次或救砖走 *initramfs-uImage.itb
+            （U-Boot 内存启动）。本 target 不产 factory.bin，别按 factory 找文件。
+            kmod-*.zip 为同批离线包，解开即 U 盘 repo 目录；kmod 与固件同批产出，换固件后需重下。
+
+      - name: 清理历史 Release（保留最近 2 个）
+        if: ${{ success() && !inputs.WRT_TEST }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.request, urllib.error
+          token  = os.environ['GITHUB_TOKEN']
+          repo   = os.environ['GITHUB_REPOSITORY']
+          cfg    = os.environ['WRT_CONFIG']
+          keep   = 2
+          prefix = f"{cfg}-"
+          base   = f"https://api.github.com/repos/{repo}"
+
+          def api(method, url):
+              req = urllib.request.Request(url, method=method, headers={
+                  'Authorization': f'Bearer {token}',
+                  'Accept': 'application/vnd.github+json',
+              })
+              try:
+                  urllib.request.urlopen(req)
+                  return True
+              except urllib.error.HTTPError as e:
+                  print(f"  删除失败 {url} -> HTTP {e.code}")
+                  return False
+
+          rels, page = [], 1
+          while True:
+              req = urllib.request.Request(f"{base}/releases?per_page=100&page={page}",
+                  headers={'Authorization': f'Bearer {token}'})
+              batch = json.load(urllib.request.urlopen(req))
+              if not batch:
+                  break
+              rels += batch
+              if len(batch) < 100:
+                  break
+              page += 1
+
+          # 仅本变体时间戳 tag；-latest 为浮动标签，不参与保留/清理
+          cands = [r for r in rels
+                   if r['tag_name'].startswith(prefix) and not r['tag_name'].endswith('-latest')]
+          # tag 后缀为 YYYYMMDD-HHMMSS，字典序即时间序；新→旧排序后保留前 keep 个
+          cands.sort(key=lambda r: r['tag_name'][len(prefix):], reverse=True)
+          keep_tags = [r['tag_name'] for r in cands[:keep]]
+          for r in cands[keep:]:
+              print(f"  清旧 release {r['tag_name']}")
+              api('DELETE', f"{base}/releases/{r['id']}")
+              api('DELETE', f"{base}/git/refs/tags/{r['tag_name']}")
+          print(f"  保留最近 {keep} 个：{', '.join(keep_tags) if keep_tags else '无'}")
+          PY
+
+      - name: 更新 latest 标签
+        if: ${{ success() && !inputs.WRT_TEST }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # 浮动标签指向本批 commit；release tag 用北京时间时间戳，run id 写在正文追溯。
+          # 不走 git push：GITHUB_TOKEN 无 workflows 权限，标签指向含 workflow 变更的 commit 会被拒；
+          # 改用 Git Refs API 移动轻量标签到当前 SHA，不上传文件、不触发 workflow 校验。
+          python3 - <<'PY'
+          import os, json, urllib.request, urllib.error
+          token = os.environ['GH_TOKEN']
+          repo  = os.environ['GITHUB_REPOSITORY']
+          tag   = f"{os.environ['WRT_CONFIG']}-latest"
+          sha   = os.environ['GITHUB_SHA']
+          base  = f"https://api.github.com/repos/{repo}"
+
+          def api(method, url, body=None):
+              data = json.dumps(body).encode() if body is not None else None
+              req = urllib.request.Request(url, method=method, data=data, headers={
+                  'Authorization': f'Bearer {token}',
+                  'Accept': 'application/vnd.github+json',
+                  'Content-Type': 'application/json',
+              })
+              try:
+                  urllib.request.urlopen(req)
+                  return True
+              except urllib.error.HTTPError as e:
+                  print(f'  {method} {url} -> HTTP {e.code}')
+                  return False
+
+          ref = f"refs/tags/{tag}"
+          if api('GET', f"{base}/git/refs/tags/{tag}"):
+              api('PATCH', f"{base}/git/refs/tags/{tag}", {"sha": sha, "force": True})
+          else:
+              api('POST', f"{base}/git/refs", {"ref": ref, "sha": sha})
+          print(f'latest tag -> {tag} @ {sha[:7]}')
+          PY

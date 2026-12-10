@@ -1,0 +1,54 @@
+#!/bin/sh
+# usb-repo-scan —— 挂载 U 盘并刷新 apk 离线源。
+# 复用入口：开机 init(S96)、hotplug 拔插、手动调用。
+# 固定单盘单分区：/dev/sda1 -> /mnt/sda1；要换到 eMMC 或别的分区，自行改下面 DEV/MNT。
+# 口径：只改源列表，不安装/卸载/升级任何包，不动线上源，不主动 apk update；
+#       文件系统由 mount 按超块自动探测（ext4/vfat/exfat/ntfs3 模块固件已选）。
+
+DEV=/dev/sda1
+MNT=/mnt/sda1
+LIST=/etc/apk/repositories.d/local-usb.list
+mkdir -p /etc/apk/repositories.d /mnt
+
+# --- 1. 挂载 sda1（已挂载则跳过） ---
+if ! mount | grep -E "^${DEV} on| ${DEV} on" >/dev/null 2>&1; then
+    mkdir -p "$MNT"
+    if mount "$DEV" "$MNT" 2>/dev/null; then
+        logger -t usb-repo "已挂载 $DEV -> $MNT"
+    else
+        rmdir "$MNT" 2>/dev/null
+        MNT=""
+    fi
+fi
+
+# --- 2. 扫描离线仓库，收集指向 packages.adb 的源地址 ---
+# 注意：apk 源 URL 必须直接指向 packages.adb 索引文件；只写到目录会被按老规则
+# 找 APKINDEX.tar.gz 而认不到包。
+tmp=/tmp/apk.repositories.local
+: > "$tmp"
+
+if [ -n "$MNT" ] && [ -d "$MNT" ]; then
+    # 单层结构：<盘>/packages（.apk + packages.adb 同目录）
+    [ -d "$MNT/packages" ] && echo "file://$MNT/packages/packages.adb" >> "$tmp"
+
+    # 分层结构：<盘>/repo/{base,libs,luci,packages,kmods[/<ver>]}
+    if [ -d "$MNT/repo" ]; then
+        for d in base libs luci packages; do
+            [ -d "$MNT/repo/$d" ] && echo "file://$MNT/repo/$d/packages.adb" >> "$tmp"
+        done
+        for d in "$MNT"/repo/kmods/*; do
+            [ -d "$d" ] && echo "file://$d/packages.adb" >> "$tmp"
+        done
+    fi
+fi
+
+if [ -s "$tmp" ]; then
+    cp -f "$tmp" "$LIST"
+    rm -f "$tmp"
+    logger -t usb-repo "离线源已指向 $(( $(wc -l < "$LIST") )) 个目录"
+else
+    # 无有效挂载（含拔出 remove）：清掉残留 file:// 死路径，避免后续 apk update 报错
+    rm -f "$tmp" "$LIST"
+    logger -t usb-repo "无有效 U 盘离线源，已清空本地源列表"
+fi
+exit 0

@@ -1,0 +1,33 @@
+# 变体：ax1800pro-wifi-no（NoWiFi）—— 窄裁方案 A：只去掉 WiFi 驱动/固件/板级，留无线基础空栈。
+# 剔：ath/ath11k 驱动族、附属 qrtr/qmi/加密件、ath11k 固件（上游 ipq6018）、板级校准。
+# 留：cfg80211 / mac80211 空协议栈及其用户态链（iw / wifi-scripts / regdb / hostapd-common / iwinfo），
+#     保证 LuCI 网络页/状态页不被硬依赖断掉；空栈不产生无线设备。
+# 不换 nowifi DTS；有线、USB、nft、调度、加密等非 WiFi 族不在本碎片处理范围。
+
+# ---------- 驱动族 ----------
+CONFIG_PACKAGE_kmod-ath=n
+CONFIG_PACKAGE_kmod-ath11k=n
+CONFIG_PACKAGE_kmod-ath11k-ahb=n
+CONFIG_PACKAGE_kmod-ath11k-pci=n
+
+# ---------- ath11k 附属内核件（只服务无线，无其他保留包依赖，上游实证） ----------
+CONFIG_PACKAGE_kmod-qrtr-smd=n
+CONFIG_PACKAGE_kmod-qrtr-mhi=n
+CONFIG_PACKAGE_kmod-qcom-qmi-helpers=n
+CONFIG_PACKAGE_kmod-crypto-michael-mic=n
+
+# ---------- 无线固件与板级校准 ----------
+CONFIG_PACKAGE_ath11k-firmware-ipq6018=n
+CONFIG_PACKAGE_ipq-wifi-jdcloud_re-ss-01=n
+
+# ---------- 无线提供者本体：NoWiFi 不带 AP/STA 提供者；hostapd-common 作为公共库保留 ----------
+CONFIG_PACKAGE_wpad-openssl=n
+
+# ---------- 保留无线基础空栈（方案 A：剔驱动/固件/板级，不空清协议栈） ----------
+# 与 YES 对齐保留 cfg80211/mac80211 空协议栈、regdb 国标库、iw 命令；
+# 没有驱动时空栈不产生无线设备，但保住 LuCI 网络页/状态页的 iwinfo 链与工具完整性。
+# cfg80211/mac80211 已在闭环 PROTECT 名单；regdb/iw 为用户态包，闭环 kmod 孤儿规则不涉及。
+CONFIG_PACKAGE_kmod-cfg80211=y
+CONFIG_PACKAGE_kmod-mac80211=y
+CONFIG_PACKAGE_wireless-regdb=y
+CONFIG_PACKAGE_iw=y

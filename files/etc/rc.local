@@ -1,0 +1,3 @@
+#!/bin/sh
+# 无线落参兜底已挪至独立服务 /etc/init.d/wifi-default（START=98），本文件保留空壳。
+exit 0

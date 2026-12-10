@@ -1,0 +1,51 @@
+#!/bin/sh /etc/rc.common
+# wifi-default —— 首启/恢复出厂无线落参兜底（独立 procd 服务，START=98 晚于 network/done）。
+# 等两个 AP 接口 up 后写国内默认值，仅一次；标记在 overlay，重启不重复写。
+# 口径：5G CN/ch36/HE80，2.4G CN/ch1/HE20；双频同名 SSID ✈；不设 txpower，走驱动默认。
+START=98
+STOP=10
+
+boot() {
+    [ -f /etc/.sys_init_done ] && return 0
+    (
+        # 等两个 phy*-ap0 接口 up（最多 60 次 ×1s）；超时兜底照常落参
+        i=0
+        while [ $i -lt 60 ]; do
+            up=0
+            for ifc in /sys/class/net/phy*-ap0; do
+                [ -d "$ifc" ] || continue
+                [ "$(cat "$ifc/operstate" 2>/dev/null)" = "up" ] && up=$((up+1))
+            done
+            [ "$up" -ge 2 ] && break
+            sleep 1
+            i=$((i+1))
+        done
+
+        [ -s /etc/config/wireless ] || wifi config
+        for radio in radio0 radio1; do
+            band=$(uci -q get wireless.${radio}.band)
+            if [ "$band" = "5g" ]; then
+                uci set wireless.${radio}.country='CN'
+                uci set wireless.${radio}.channel='36'
+                uci set wireless.${radio}.htmode='HE80'
+                uci set wireless.${radio}.disabled='0'
+            elif [ "$band" = "2g" ]; then
+                uci set wireless.${radio}.country='CN'
+                uci set wireless.${radio}.channel='1'
+                uci set wireless.${radio}.htmode='HE20'
+                uci set wireless.${radio}.disabled='0'
+            fi
+        done
+
+        # 双频同名 SSID
+        uci set wireless.default_radio0.ssid='✈'
+        uci set wireless.default_radio1.ssid='✈'
+        uci -q set wireless.default_radio0.disabled='0'
+        uci -q set wireless.default_radio1.disabled='0'
+
+        uci commit wireless
+        wifi reload
+
+        touch /etc/.sys_init_done
+    ) &
+}
