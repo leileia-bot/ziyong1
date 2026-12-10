@@ -25,7 +25,7 @@
 | iproute2 | `ip-full` 替换上游默认 `ip-tiny`（二者互斥，同 PROVIDES=ip）；tc 保持默认不动 |
 | 主题 | MaoFan 猫点饭 1.2.0：`luci-theme-maofan` + 仪表盘 `luci-app-maofan` + 后端 `maofan-data` + STUN `maofan-stun`；`luci-theme-bootstrap` 作为 LuCI 元依赖保留 |
 | U盘 | ext4 + vfat + exfat + ntfs3（含 UAS、usb-storage） |
-| 分区 | 内核槽 12M（12288k，workflow 打补丁）、根分区 2048M、squashfs + overlay |
+| 分区 | 内核槽 12M（12288k，workflow 打补丁）、rootfs 走 squashfs、可用空间由 eMMC 分区表决定（PARTSIZE 在 master 该配置下不可见） |
 | 内存 | `zram-swap`（默认内存一半，1GB RAM → 512MiB，不写死小值） |
 | BTF | 保留完整调试信息 + `.BTF` 段，`DEBUG_INFO_REDUCED` 必须关 |
 | 无线固件 | 上游默认 `ath11k-firmware-ipq6018`，不固定第三方 / DD-WRT 固件 |

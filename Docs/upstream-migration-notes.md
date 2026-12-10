@@ -7,7 +7,7 @@
 | 项 | 口径 | 说明 |
 |---|---|---|
 | RAM 容量 | **不管** | 真机批次 1GB（893.94MB）。官方 DTS 引 `ipq6018-512m.dtsi` 仅调整 Q6 无线 DSP 预留区 `q6_region`，**不限制 DDR 容量**；上游提交标注 512MiB 属另一批次。不为内存容量改 dtsi / memory 节点。 |
-| 软件分区（rootfs/overlay） | **必须钉死 2G** | 保留 `CONFIG_TARGET_ROOTFS_PARTSIZE=2048`（现行 `Config/ax1800pro-base.txt` 已在位）。官方全局默认仅 160 MiB（buildbot 300），qualcommax target 未覆盖；迁主线时这条不能丢，否则可写空间回到 ~140MiB。 |
+| 软件分区（rootfs/overlay） | 由 eMMC 分区表决定 | **实测修正**：immortalwrt master 的 `TARGET_ROOTFS_PARTSIZE` 依赖已改为 `USES_ROOTFS_PART \|\| TARGET_ROOTFS_EXT4FS`，本机型（emmc + FitImage + append-rootfs）纯 squashfs 下该符号不可见，`=2048` 被 defconfig 丢弃，已从 `Config/ax1800pro-base.txt` 移除。可写空间由刷入的 eMMC 分区表决定，需扩容时另做分区/挂载方案。 |
 | eMMC 容量 | **不管** | 闪存为 64GB/128GB eMMC（非 NAND），物理空间富余；不为闪存容量做分区表 / 镜像布局适配。 |
 
 配套 FS 口径（现行基线，随 2G 分区一起保留）：`CONFIG_TARGET_ROOTFS_SQUASHFS=y`、`CONFIG_TARGET_ROOTFS_EXT4FS=n`（rootfs 只读 squashfs，overlay 走可写层）。
@@ -40,7 +40,7 @@
 |---|---|---|
 | 内核槽 | 6144k（6M） | 12288k（12M），超限 `exit 1` 硬失败 |
 | 无线固件 | `ath11k-firmware-ipq6018`（上游 2024.10） | DD-WRT 2.12-01460（q6_fw.b03=2909712） |
-| rootfs 分区 | 默认 160MiB（buildbot 300） | **2048MiB（钉死）** |
+| rootfs 分区 | eMMC 分区表 | **不再用 PARTSIZE 钉 2G**（该符号在本配置下不可见） |
 | 底座 | immortalwrt master 6.18 主线 | **已切 immortalwrt master 6.18**（原 VIKINGYFY/owrt 6.18.60） |
 | 额外工具 | 上游默认 | ip-full 替 ip-tiny、dnsmasq-full、coreutils-base64、openssl-util、ucode-mod-math、flock、ca-bundle 等 |
 | 主题 | 上游 bootstrap | 仅 bootstrap（自定义主题撤下，手动装 apk） |

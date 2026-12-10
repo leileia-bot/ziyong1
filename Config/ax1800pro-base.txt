@@ -8,8 +8,10 @@ CONFIG_TARGET_qualcommax_ipq60xx=y
 CONFIG_TARGET_MULTI_PROFILE=y
 CONFIG_TARGET_DEVICE_qualcommax_ipq60xx_DEVICE_jdcloud_re-ss-01=y
 
-# ---------- 分区：2G 根分区（内核槽 12M 由 workflow 打补丁） ----------
-CONFIG_TARGET_ROOTFS_PARTSIZE=2048
+# ---------- 分区：squashfs（内核槽 12M 由 workflow 打补丁） ----------
+# 注：immortalwrt master 的 TARGET_ROOTFS_PARTSIZE 仅在 USES_ROOTFS_PART / TARGET_ROOTFS_EXT4FS
+# 下可见；本机型（emmc + FitImage + append-rootfs）rootfs 可用空间由 eMMC 分区表决定，
+# 该符号在此配置下不可见、写了会被 defconfig 丢弃，故不再设置。
 CONFIG_TARGET_ROOTFS_SQUASHFS=y
 CONFIG_TARGET_ROOTFS_EXT4FS=n
 
