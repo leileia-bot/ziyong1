@@ -363,9 +363,11 @@ jobs:
         if: ${{ inputs.WRT_TEST }}
         run: |
           cd ./wrt
-          echo "=== [1] kmod 包定义总数（target/linux/*/modules.mk 的 KernelPackage）==="
-          grep -rhoE '^KernelPackage/[A-Za-z0-9_.+-]+' target/linux/*/modules.mk 2>/dev/null | sort -u | wc -l
-          echo "    （feeds/packages 里手写 define Package/kmod-* 的条数，仅作旁证）"
+          echo "=== [1] kmod 包定义总数（define KernelPackage/*）==="
+          grep -rhoE '^[[:space:]]*define KernelPackage/[A-Za-z0-9_.+-]+' \
+            package/kernel/linux/modules/*.mk target/linux/*/modules.mk 2>/dev/null \
+            | sed 's/.*KernelPackage\///' | sort -u | wc -l
+          echo "    （feeds 里手写 define Package/kmod-* 的条数，仅作旁证）"
           grep -rh "define Package/kmod-" package feeds 2>/dev/null | sort -u | wc -l
           echo "=== [2] 显式 CONFLICTS / PROVIDES 声明 ==="
           grep -rn "CONFLICTS:=" package feeds 2>/dev/null | sed 's/\/Makefile:/\t/' | head -60 || echo "无"
