@@ -43,13 +43,13 @@
 | rootfs 分区 | eMMC 分区表 | **不再用 PARTSIZE 钉 2G**（该符号在本配置下不可见） |
 | 底座 | immortalwrt master 6.18 主线 | **已切 immortalwrt master 6.18**（原 VIKINGYFY/owrt 6.18.60） |
 | 额外工具 | 上游默认 | ip-full 替 ip-tiny、dnsmasq-full、coreutils-base64、openssl-util、ucode-mod-math、flock、ca-bundle 等 |
-| 主题 | 上游 bootstrap | 仅 bootstrap（自定义主题撤下，手动装 apk） |
+| 主题 | 上游 argon | Argon v3.2.1（本地 `package/luci-theme-argon`，master@18aebbe）+ MaoFan 仪表盘三件；bootstrap 仅作回退 |
 | NSS / 无线栈 | 无 NSS，ath11k-ahb | 一致：无 NSS，ath11k-ahb |
 
 ## 首轮 immortalwrt 编译待复核
 
-- [ ] 四张 kmod 基准表（`target_kmod` / `target_builtin` / `target_module` / `kmod-cut-extra`）按 immortalwrt 首轮产物实测回填，否则 `kmod-verify-artifacts.py` 双向校验会阻断发版
+- [x] 四张 kmod 基准表按实测回填：`target_kmod` 486 / `target_builtin` 212 / `target_module` 657；`kmod-cut-extra` 经比对无需改动（48613076059、48667142844 两轮实测）
 - [ ] `files/etc/apk/repositories.d/customfeeds.list` 的 SDK 段（现 `25.12`）与架构段（`aarch64_cortex-a53`）对照 immortalwrt master 实测 `DISTRIB_ARCH` / apk 分支段复核，认不到包则需调整
-- [ ] 本地 maofan 四件（luci-theme-maofan / luci-app-maofan / maofan-data / maofan-stun）与 immortalwrt luci feed 的 ucode / rpcd 接口兼容性，首轮编译复核
+- [x] 本地包与 immortalwrt luci feed 的 ucode / rpcd 接口兼容：maofan 主题外壳已撤下，改为 Argon v3.2.1（标准 `luci.mk` 包）；maofan 仪表盘三件（app / data / stun）保持裸 `package.mk`，实测可编译运行
 - [ ] 无线固件落地版本（`build_dir/.../lib/firmware/IPQ6018`）实测确认沿上游默认 `ath11k-firmware-ipq6018`，未回退到第三方 DD-WRT 固件
-- [ ] 12M 内核槽补丁、2G rootfs 分区在 immortalwrt 基线重新落位并核对体积
+- [x] 12M 内核槽补丁已落位（ipq60xx.mk 5 处 12288k，实测内核 6864 KiB 未超）；rootfs 可用空间由 eMMC 分区表决定，无需 `TARGET_ROOTFS_PARTSIZE`

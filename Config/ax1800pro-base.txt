@@ -1,5 +1,5 @@
 # 底座基线：京东云亚瑟 AX1800 Pro（qualcommax / ipq60xx / jdcloud_re-ss-01）
-# 原则：只留一条栈 —— nftables/fw4 / ext4+f2fs / dnsmasq-full / MaoFan 猫点饭主题 / 无 NSS
+# 原则：只留一条栈 —— nftables/fw4 / ext4+f2fs / dnsmasq-full / Argon 主题 / 无 NSS
 # 本碎片为 YES / NO 两套变体共用；无线差异落在 ax1800pro-wifi-yes / -no 碎片。
 
 # ---------- 目标平台 ----------
@@ -15,7 +15,7 @@ CONFIG_TARGET_DEVICE_qualcommax_ipq60xx_DEVICE_jdcloud_re-ss-01=y
 CONFIG_TARGET_ROOTFS_SQUASHFS=y
 CONFIG_TARGET_ROOTFS_EXT4FS=n
 
-# ---------- LuCI：bootstrap 元依赖保留 + MaoFan（猫点饭）主题 ----------
+# ---------- LuCI：bootstrap 元依赖保留 + Argon 主题（默认启用） ----------
 CONFIG_PACKAGE_luci=y
 CONFIG_PACKAGE_luci-ssl=y
 CONFIG_PACKAGE_luci-theme-bootstrap=y
@@ -26,9 +26,14 @@ CONFIG_LUCI_LANG_zh_Hans=y
 # ---------- 软件包管理插件（图形界面：安装 / 卸载 / 升级 / 源管理） ----------
 CONFIG_PACKAGE_luci-app-package-manager=y
 
-# ---------- MaoFan 猫点饭 四件套：主题 + 仪表盘 app + 采集后端 + STUN 探测 ----------
+# ---------- 主题：Argon（外壳） ----------
+# 来源：https://github.com/jerrykuku/luci-theme-argon（本地 package/ 打包，master@18aebbe = v3.2.1 + 配色修复）
+# 与 immortalwrt 默认主题同源；包内 30_luci-theme-argon 首装即把 luci.main.mediaurlbase 指向 argon。
+# 依赖（wget-ssl / ca-bundle / jsonfilter / ucode-mod-math / flock / coreutils / coreutils-timeout）见下方通用工具段。
+CONFIG_PACKAGE_luci-theme-argon=y
+
+# ---------- MaoFan 仪表盘（app + 采集后端 + STUN 探测，主题外壳已换成 Argon） ----------
 # 来源：https://github.com/huladabang/luci-theme-maofan（本地 package/ 打包，v1.2.0）
-CONFIG_PACKAGE_luci-theme-maofan=y
 CONFIG_PACKAGE_luci-app-maofan=y
 CONFIG_PACKAGE_maofan-data=y
 CONFIG_PACKAGE_maofan-stun=y

@@ -4,7 +4,7 @@
 
 京东云亚瑟 AX1800 Pro（qualcommax / ipq60xx，`jdcloud_re-ss-01`，IPQ6018，1GB RAM / eMMC / 1×USB3）的固件仓库，源码基线为 **ImmortalWrt `immortalwrt/immortalwrt` master**。单一栈路线：无 NSS、开源 ath11k-ahb 栈、nftables/fw4、dnsmasq-full。
 
-预装中文语言与 LuCI 环境、软件包管理插件、网页终端、SQM 限速，以及 **MaoFan 猫点饭 1.2.0**：主题 + 家庭网络仪表盘 app + 采集后端 `maofan-data` + STUN 探测 `maofan-stun` 四件套（本地 `package/` 打包）。
+预装中文语言与 LuCI 环境、软件包管理插件、网页终端、SQM 限速；主题用 **Argon v3.2.1**（`jerrykuku/luci-theme-argon`，本地 `package/` 打包，首启即生效），另装 **MaoFan 仪表盘三件**：家庭网络仪表盘 app + 采集后端 `maofan-data` + STUN 探测 `maofan-stun`。
 
 ## 两套变体
 
@@ -23,7 +23,7 @@
 | DNS | `dnsmasq-full` 独占 53，`dnsmasq` 不选 |
 | 包后端 | apk（非 opkg）；`apk-openssl` 钉 openssl 后端，剔 mbedtls / wolfssl 变体 |
 | iproute2 | `ip-full` 替换上游默认 `ip-tiny`（二者互斥，同 PROVIDES=ip）；tc 保持默认不动 |
-| 主题 | MaoFan 猫点饭 1.2.0：`luci-theme-maofan` + 仪表盘 `luci-app-maofan` + 后端 `maofan-data` + STUN `maofan-stun`；**首启默认启用 Maofan**（`files/etc/uci-defaults/99-maofan-theme-default` 写 `luci.main.mediaurlbase`），`luci-theme-bootstrap` 作为 LuCI 元依赖保留作回退 |
+| 主题 | **Argon v3.2.1**（`luci-theme-argon`，包内 `30_luci-theme-argon` 首装即把 `luci.main.mediaurlbase` 指向 `/luci-static/argon`）；MaoFan 仅保留仪表盘三件（`luci-app-maofan` / `maofan-data` / `maofan-stun`）；`luci-theme-bootstrap` 作为 LuCI 元依赖保留作回退 |
 | U盘 | ext4 + vfat + exfat + ntfs3（含 UAS、usb-storage） |
 | 分区 | 内核槽 12M（12288k，workflow 打补丁）、rootfs 走 squashfs、可用空间由 eMMC 分区表决定（PARTSIZE 在 master 该配置下不可见） |
 | 内存 | `zram-swap`（默认内存一半，1GB RAM → 512MiB，不写死小值） |
@@ -36,7 +36,7 @@
 
 - **中文 / LuCI**：`luci-i18n-base-zh-cn`、`LUCI_LANG_zh_Hans`、`luci`、`luci-ssl`、`luci-theme-bootstrap`、`luci-app-firewall`
 - **包管理**：`luci-app-package-manager`（图形安装 / 卸载 / 升级 / 源管理）
-- **主题**：`luci-theme-maofan`、`luci-app-maofan`、`maofan-data`、`maofan-stun`（MaoFan 四件套）；`maofan-data` 依赖 `ucode-mod-fs` / `ucode-mod-ubus` / `ucode-mod-uci`
+- **主题**：`luci-theme-argon`（Argon v3.2.1 外壳）；+ **MaoFan 仪表盘**：`luci-app-maofan`、`maofan-data`、`maofan-stun`；`maofan-data` 依赖 `ucode-mod-fs` / `ucode-mod-ubus` / `ucode-mod-uci`
 - **网页终端**：`ttyd`、`luci-app-ttyd`、`luci-i18n-ttyd-zh-cn`
 - **QoS**：`luci-app-sqm`、`sqm-scripts`（纯用户态 + tc + cake + ifb，不靠 sched-connmark 分流）
 - **命令行工具**：`wget-ssl`、`ucode-mod-math`、`flock`、`coreutils`(+`timeout`)、`jsonfilter`、`ca-bundle`、`openssl-util`、`coreutils-base64`
@@ -85,11 +85,11 @@ Scripts/kmod-exports.py                从 .ko 反提外置模块导出符号并
 Scripts/kmod-audit.py                  三路 .ko 清单对账
 Scripts/kmod-screen.py                 包级正反向依赖图筛查（只读报表）
 Scripts/kmod-verify.py                 包名 / 内建 / 独立三表强校验（.mk 反推口径）
-Scripts/kmod-verify-artifacts.py       产物实测三表强校验（CI 阻断；本轮基准表未回填，workflow 内临时旁路）
-Scripts/verify-pins.py                 显式钉选包两层落地校验（.config / manifest；本轮临时旁路，回填后恢复）
+Scripts/kmod-verify-artifacts.py       产物实测三表强校验（CI 阻断，基准表已按实测回填）
+Scripts/verify-pins.py                 显式钉选包两层落地校验（.config / manifest，CI 阻断）
 Scripts/kmod-symbol-audit.py           符号级隐式边对账
 
-package/luci-theme-maofan              MaoFan 主题外壳（本地打包，v1.2.0）
+package/luci-theme-argon              Argon 主题外壳（本地打包，master@18aebbe = v3.2.1 + 配色修复）
 package/luci-app-maofan                 MaoFan 仪表盘前端（admin/dashboard）
 package/maofan-data                     采集后端 procd 守护 + ucode 采集器
 package/maofan-stun                     RFC 5780 纯 C STUN NAT 探测工具
@@ -143,11 +143,11 @@ Docs/upstream-migration-notes.md        迁官方主线备忘（板级配置快�
 ## 注意事项与已知项
 
 - **apk 体系**：固件包后端是 apk（APKv2，魔数 `ADBd`），本地无 apk-tools / zstd 时解不开，不要按 opkg 老包格式取 control。
-- **本地手写包**：裸写 `luci-i18n-*` 符号会被 defconfig 丢弃；不走 `luci.mk` 的本地包识别不到 basename。maofan 四件为裸 `package.mk` 结构，依赖在 Makefile `DEPENDS` 声明。
+- **本地手写包**：裸写 `luci-i18n-*` 符号会被 defconfig 丢弃；不走 `luci.mk` 的本地包识别不到 basename。maofan 三件为裸 `package.mk` 结构，依赖在 Makefile `DEPENDS` 声明；argon 走标准 `luci.mk`。
 - **Makefile 打包**：recipe 里避免 shell `for` / `while` 循环变量（`$$f`），用逐文件显式 `INSTALL_BIN` / `CP`；历史上循环变量在打包流程落空导致 rpcd 文件缺失。
 - **内核槽硬阻断**：内核镜像超 12M 槽会实测失败并阻断发版，不在本轮自动重编；BTF 保留下需先瘦身内核或裁功能。
 - **持久 overlay 依赖 f2fs + loop 栈**：无独立 rootfs_data 分区时，fstools 在 rootfs 尾部空闲区建 loop 镜像兜底持久 overlay，默认格式 f2fs；需预装 `kmod-loop`（loop 设备）、`kmod-fs-f2fs`、`f2fs-tools`（mkf2fs / f2fsck / libf2fs）。缺任一环 loop 建不起来，overlay 降级 tmpfs `/tmp/root`，装包与改动重启即丢。
 - **NoWiFi 空栈**：保留 cfg80211 / mac80211 空协议栈是为保住 LuCI 网络页 / 状态页的 iwinfo 链；空栈不产生无线设备，首轮 manifest 需复核无 ath11k 残留。
 - **无线口径**：不固定第三方 / DD-WRT 无线固件；NoWiFi 变体不带 AP/STA 提供者（`wpad-openssl` 剔除），`hostapd-common` 公共库保留。
-- **maofan 本地包**：四件为本地裸 `package.mk` 包（非 luci.mk）；若并行主日志下复现编译失败，需单包 `V=s -j1` 留存子 make 日志排查。
+- **本地包结构**：argon 为标准 `luci.mk` 包（`htdocs` / `root` / `ucode` / `po` 走 luci 打包规则）；maofan 三件为裸 `package.mk` 包；并行主日志下若复现编译失败，需单包 `V=s -j1` 留存子 make 日志排查。
 - **基线浮动**：源码跟随 immortalwrt master，内核大版本 / 包名可能浮动；`generic/config-6.*` 基线找不到或必备提供者缺失时，编译步骤会显式报错退出。

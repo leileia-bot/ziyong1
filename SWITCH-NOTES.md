@@ -60,3 +60,11 @@
   - 产物三表 `kmod-verify-artifacts.py`
 - 保留：`kmod-closure.py` 依赖闭环、`kmod-audit.py` 三路对账报表、BTF / 必备提供者 / 冲突 / NSS / DTS 基础断言、12M 内核槽与 2G 分区校验
 - 恢复方式：首轮编译拿到实测产物后，回填四张基准表与 pins，再去掉 `WRT-CORE.yml` 中四处注释、恢复命令行
+
+
+## 七、第四轮变更：主题外壳换回 Argon v3.2.1
+
+- 撤下 `package/luci-theme-maofan`，改打包上游 `jerrykuku/luci-theme-argon`（`master@18aebbe`，即 v3.2.1 发布后一处「强调色背景白字/图标」修复），标准 `luci.mk` 结构。
+- 不再需要自建 `99-maofan-theme-default`：argon 包自带 `30_luci-theme-argon`，首装（非升级）即写 `luci.themes.Argon` 与 `luci.main.mediaurlbase=/luci-static/argon`。
+- MaoFan 保留仪表盘三件（`luci-app-maofan` / `maofan-data` / `maofan-stun`），不再提供主题外壳；`ucode-mod-fs/ubus/uci` 仍为其运行依赖。
+- argon 的依赖（`wget-ssl`、`ca-bundle`、`jsonfilter`、`ucode-mod-math`、`flock`、`coreutils`、`coreutils-timeout`）此前已在 base 碎片钉选，本次无需新增。

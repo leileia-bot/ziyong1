@@ -641,7 +641,7 @@ jobs:
             Run：${{ github.run_id }}
             平台：qualcommax / ipq60xx / jdcloud_re-ss-01
             内核槽：12M ｜ 根分区：eMMC 分区表 ｜ BTF：保留
-            主题：MaoFan 猫点饭 1.2.0（主题 + 仪表盘四件套）｜ DNS：dnsmasq-full ｜ U盘层：ext4 + vfat + exfat + ntfs3
+            主题：Argon v3.2.1（外壳）+ MaoFan 仪表盘（app/data/stun）｜ DNS：dnsmasq-full ｜ U盘层：ext4 + vfat + exfat + ntfs3
             无线：${{ endsWith(env.WRT_CONFIG,'-no') && 'NoWiFi（已剔除无线驱动/固件/板级数据）' || 'WiFi（上游默认 ath11k-firmware-ipq6018）' }}
             NSS：全部关闭
 
