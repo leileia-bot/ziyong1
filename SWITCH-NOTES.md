@@ -68,3 +68,12 @@
 - 不再需要自建 `99-maofan-theme-default`：argon 包自带 `30_luci-theme-argon`，首装（非升级）即写 `luci.themes.Argon` 与 `luci.main.mediaurlbase=/luci-static/argon`。
 - MaoFan 保留仪表盘三件（`luci-app-maofan` / `maofan-data` / `maofan-stun`），不再提供主题外壳；`ucode-mod-fs/ubus/uci` 仍为其运行依赖。
 - argon 的依赖（`wget-ssl`、`ca-bundle`、`jsonfilter`、`ucode-mod-math`、`flock`、`coreutils`、`coreutils-timeout`）此前已在 base 碎片钉选，本次无需新增。
+
+## 八、第五轮变更：MaoFan 全删 + 按实况收口
+
+- **删包**：`package/luci-app-maofan`、`maofan-data`、`maofan-stun` 一并移除（主题外壳此前已删），固件不再带任何 MaoFan 组件；`ucode-mod-fs/ubus/uci` 的显式钉选随之删除（`luci-base` 自带这三项依赖）。
+- **改口径**：README / 迁移文档 / Release 正文统一为「只有 Argon 一层主题外壳，其余按需自行装 apk」。
+- **冲突筛查 [1]**：原先数 `define Package/kmod-` 恒为 3（kmod 由 `target/linux/*/modules.mk` 的 `KernelPackage` 生成），改为数 `KernelPackage/*`，并把旧口径降级成旁证。
+- **缓存键**：`...-<run_id>` 改为 `...-<YYYYMM>` 月桶——同月精确命中、跨月换新，不再每次跑都写一份新缓存。
+- **权限**：`permissions: write-all` 收窄为 `contents: write`（Release + 清理只需要这一项）。
+- **定时**：`QCA-ALL` 的每月 1 号 cron 注释掉，避免无人值守自动跑两变体；需要时手动 dispatch 或放开注释。

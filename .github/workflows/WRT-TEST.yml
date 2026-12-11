@@ -33,7 +33,8 @@ on:
         required: false
         default: false
 
-permissions: write-all
+permissions:
+  contents: write
 
 jobs:
   build:

@@ -14,11 +14,13 @@ on:
         type: boolean
         required: false
         default: false
-  # 每月 1 号 00:00 UTC（北京 08:00）自动编译一次，yes/no 两变体并行
-  schedule:
-    - cron: '0 0 1 * *'
+  # 不设定时：避免无人值守时自动跑两变体占 runner / 覆盖 Release；
+  # 需要整编时手动 dispatch，或临时把下面几行放开。
+  # schedule:
+  #   - cron: '0 0 1 * *'
 
-permissions: write-all
+permissions:
+  contents: write
 
 jobs:
   build:

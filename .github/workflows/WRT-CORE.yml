@@ -43,7 +43,8 @@ env:
   WRT_TEST: ${{ inputs.WRT_TEST }}
   # WRT_DATE 由 Prepare Host 步骤按北京时间导出（YYYYMMDD-HHMMSS），用于 Release tag / 产物文件名
 
-permissions: write-all
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -74,6 +75,9 @@ jobs:
             rsync swig unzip zip wget xz-utils zlib1g-dev zstd dwarves
           sudo timedatectl set-timezone Asia/Shanghai
           echo "WRT_DATE=$(TZ=Asia/Shanghai date +%Y%m%d-%H%M%S)" >> $GITHUB_ENV
+          # 缓存按「月」分桶：同一月内精确命中、跨月自动换新，避免 run_id 做键导致永不命中、
+          # 又避免静态键永不刷新（actions/cache 不会覆盖已存在的键）。
+          echo "CACHE_TAG=$(TZ=Asia/Shanghai date +%Y%m)" >> $GITHUB_ENV
 
       - name: 拉取源码
         run: |
@@ -88,9 +92,9 @@ jobs:
             ./wrt/.ccache
             ./wrt/staging_dir/host
             ./wrt/staging_dir/toolchain-*
-          key: immortalwrt-build-v1-${{ env.WRT_SOURCE }}-${{ env.WRT_BRANCH }}-${{ github.run_id }}
+          key: immortalwrt-build-v2-${{ env.WRT_SOURCE }}-${{ env.WRT_BRANCH }}-${{ env.CACHE_TAG }}
           restore-keys: |
-            immortalwrt-build-v1-${{ env.WRT_SOURCE }}-${{ env.WRT_BRANCH }}-
+            immortalwrt-build-v2-${{ env.WRT_SOURCE }}-${{ env.WRT_BRANCH }}-
 
       - name: 拉取精选 Feeds
         run: |
@@ -359,8 +363,10 @@ jobs:
         if: ${{ inputs.WRT_TEST }}
         run: |
           cd ./wrt
-          echo "=== [1] kmod 包定义总数 ==="
-          grep -rh "define Package/kmod-" package feeds 2>/dev/null | sed 's/.*define Package\//  /' | sort -u | wc -l
+          echo "=== [1] kmod 包定义总数（target/linux/*/modules.mk 的 KernelPackage）==="
+          grep -rhoE '^KernelPackage/[A-Za-z0-9_.+-]+' target/linux/*/modules.mk 2>/dev/null | sort -u | wc -l
+          echo "    （feeds/packages 里手写 define Package/kmod-* 的条数，仅作旁证）"
+          grep -rh "define Package/kmod-" package feeds 2>/dev/null | sort -u | wc -l
           echo "=== [2] 显式 CONFLICTS / PROVIDES 声明 ==="
           grep -rn "CONFLICTS:=" package feeds 2>/dev/null | sed 's/\/Makefile:/\t/' | head -60 || echo "无"
           echo "=== [3] 重跑 defconfig 抓警告 ==="
@@ -439,7 +445,7 @@ jobs:
             ./wrt/.ccache
             ./wrt/staging_dir/host
             ./wrt/staging_dir/toolchain-*
-          key: immortalwrt-build-v1-${{ env.WRT_SOURCE }}-${{ env.WRT_BRANCH }}-${{ github.run_id }}
+          key: immortalwrt-build-v2-${{ env.WRT_SOURCE }}-${{ env.WRT_BRANCH }}-${{ env.CACHE_TAG }}
 
       - name: 实测内核体积
         if: ${{ !inputs.WRT_TEST }}
@@ -648,7 +654,7 @@ jobs:
             Run：${{ github.run_id }}
             平台：qualcommax / ipq60xx / jdcloud_re-ss-01
             内核槽：12M ｜ 根分区：eMMC 分区表 ｜ BTF：保留
-            主题：Argon v3.2.1（外壳）+ MaoFan 仪表盘（app/data/stun）｜ DNS：dnsmasq-full ｜ U盘层：ext4 + vfat + exfat + ntfs3
+            主题：Argon v3.2.1 ｜ DNS：dnsmasq-full ｜ U盘层：ext4 + vfat + exfat + ntfs3
             无线：${{ endsWith(env.WRT_CONFIG,'-no') && 'NoWiFi（已剔除无线驱动/固件/板级数据）' || 'WiFi（上游默认 ath11k-firmware-ipq6018）' }}
             NSS：全部关闭
 
