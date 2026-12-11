@@ -52,6 +52,8 @@ CONFIG_PACKAGE_kmod-veth=y
 
 # ---------- 通用工具依赖（脚本解码 / 校验 / 下载用，暂保留） ----------
 CONFIG_PACKAGE_wget-ssl=y
+# DaeStudio 订阅抓取走 shell 调 curl，缺了会在“保存并解析”时报“缺少 curl”
+CONFIG_PACKAGE_curl=y
 CONFIG_PACKAGE_ucode-mod-math=y
 CONFIG_PACKAGE_flock=y
 CONFIG_PACKAGE_coreutils=y

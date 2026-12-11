@@ -49,7 +49,7 @@ define Package/daed-next
   SUBMENU:=Web Servers/Proxies
   TITLE:=DaeStudio (daed-next) control panel for dae
   URL:=https://github.com/skylink9119/DaeStudio
-  DEPENDS:=+ca-bundle +kmod-tun +kmod-veth +kmod-sched-core +kmod-sched-bpf \
+  DEPENDS:=+ca-bundle +curl +kmod-tun +kmod-veth +kmod-sched-core +kmod-sched-bpf \
 	+kmod-nft-tproxy +@KERNEL_XDP_SOCKETS
 endef
 
@@ -77,7 +77,7 @@ define Package/luci-app-daed-next
   TITLE:=LuCI support for DaeStudio (daed-next)
   URL:=https://github.com/skylink9119/DaeStudio
   PKGARCH:=all
-  DEPENDS:=+daed-next
+  DEPENDS:=+daed-next +cgi-io
 endef
 
 define Package/luci-app-daed-next/description
