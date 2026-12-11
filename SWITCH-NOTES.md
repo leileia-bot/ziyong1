@@ -77,3 +77,13 @@
 - **缓存键**：`...-<run_id>` 改为 `...-<YYYYMM>` 月桶——同月精确命中、跨月换新，不再每次跑都写一份新缓存。
 - **权限**：`permissions: write-all` 收窄为 `contents: write`（Release + 清理只需要这一项）。
 - **定时**：`QCA-ALL` 的每月 1 号 cron 注释掉，避免无人值守自动跑两变体；需要时手动 dispatch 或放开注释。
+
+## 九、第六轮变更：主题换 Vantage + 集成 daede / OpenClash
+
+- **主题**：撤下 `luci-theme-argon`，改为 `anothaDev/luci-theme-vantage` v1.3.3（本地 `package/luci-theme-vantage`，`luci.mk` 结构，`LUCI_MINIFY_CSS:=0`、`LUCI_BASENAME:=vantage-theme`）。首装 uci-defaults 自行写 `luci.main.mediaurlbase=/luci-static/vantage`，无需自建脚本。
+- **代理栈**（新增 `package/` 三件）：
+  - `luci-app-daede`（kenzok8，v1.16.2）：前端，依赖 `ucode-mod-socket` + `curl`，后端由 config choice 选 `daed`。
+  - `daed`（kenzok8，2026.12.05）：`daed-wing` 源码编译（`golang/host` + `bpf-headers`），CO-RE 默认走内核 BTF（本机型 `KERNEL_DEBUG_INFO_BTF=y`）。
+  - `luci-app-openclash`（vernesong，0.48.002）：`luasrc` Lua 前端，需 `luci-compat` 与 Ruby 运行时；clash 内核不进固件，由 app 运行时下载。
+- **kmod 入固件**：`kmod-tun`、`kmod-nft-tproxy`、`kmod-sched-bpf`、`kmod-veth` 由原来的 `=m` 改为 `=y`（`=m` 只在离线包，开机起不来）。这几项本来就在四张基准表里（表按选中集统计，`=y`/`=m` 都算），故不改表。
+- **同名前缀**：三个新包都不在 immortalwrt 官方 feed 里；`luci-theme-vantage` 若将来进 feed，拷贝步骤的按名清理会自动摘掉。
