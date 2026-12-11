@@ -55,8 +55,7 @@ endef
 
 define Package/daed-next/description
  DaeStudio 是 dae 的独立全栈面板（订阅、节点、策略组、分流规则、配置快照），
- 监听 :2023，通过 procd 托管。/usr/bin/dae 内核不随本包提供：由面板首次启动时
- 自动下载补齐，或另行安装 daestudio-runtime。
+ 监听 :2023，通过 procd 托管。/usr/bin/dae 内核由 daestudio-runtime 提供（默认已选）。
 endef
 
 define Package/daed-next/conffiles

@@ -102,5 +102,5 @@
   - `daed-next`：`go build ./cmd/daed-next`（`GO_PKG:=daed-next` + `GO_PKG_BUILD_PKG:=daed-next/cmd/daed-next`），装 `/usr/bin/daed-next`、`/etc/init.d/daed-next`、`/etc/init.d/daestudio`、`/etc/config/daestudio`（conffiles）。
   - `luci-app-daed-next`：装菜单 `luci-app-daestudio.json`、ACL `luci-app-daed-next.json`、`/usr/libexec/rpcd/luci.daestudio`、`view/daed-next/main-4bbf7676.js` 与 `luci-static/resources/daestudio/*`（clash_converter.js、yaml.mjs），postinst 清 LuCI 缓存并重启 rpcd。
 - **依赖处理**：上游 `go.mod` 只有 `module/go/toolchain` 三行，**无第三方依赖**，`GOPROXY=off` 也能编；`toolchain go1.27.4` 在 `Build/Prepare` 里 sed 掉，交给 OpenWrt 自带 golang 直编（本地已用 Go 1.24.6 交叉验证 aarch64 静态产物 8.2MB）。
-- **只装面板不装内核**：`/usr/bin/dae`（33MB）与 geoip/geosite（25MB）不入固件——本机型镜像槽只有 27776k，塞不下；面板首次启动自行下载补齐，或另装上游 `daestudio-runtime` apk / 用离线 `.run`。
+- **内核一并入固件**：新增 `package/daestudio-runtime`，取 daeuniverse 官方 `dae-linux-arm64.zip` v2.1.3（sha256 `b2c2bf25…2e1073c`，内含 `dae-linux-arm64` 34MB + `geoip.dat` 23MB + `geosite.dat` 2.3MB），装 `/usr/bin/dae`、`/usr/share/dae/*.dat`、`/etc/init.d/dae`（procd，缺 `/etc/dae/config.dae` 或无 BTF 时静默不启动）与 `/etc/config/dae`。本机已刷 2G 大分区，全量入镜像，不再依赖面板联网自举。
 - **底座 kmod**：`kmod-tun`、`kmod-nft-tproxy`、`kmod-sched-bpf`、`kmod-veth` 维持 `=y`，正好是 dae 数据面需要的四项。
