@@ -95,3 +95,12 @@
 - **保留**：`kmod-tun`、`kmod-nft-tproxy`、`kmod-sched-bpf`、`kmod-veth` 维持 `=y`——外部 DaeStudio（daed-next，`:2023`）装上就要用，`=m` 只会进离线包、开机起不来；四张基准表按选中集统计，`=y`/`=m` 都计入，表不动。
 - **口径**：README / Release 正文统一为「不预装代理栈，dae 走外部离线安装」。
 - **连带影响**：镜像少掉 Ruby 全家桶与 24MB 的 OpenClash 前端，rootfs 余量变大；`daed` 的 Go + eBPF 编译链（含 `bpf-headers` / llvm-bpf）不再进入构建路径，整编时间回到此前量级。
+
+## 十一、第八轮变更：集成 DaeStudio（daed-next）替代 daede
+
+- **来源**：`skylink9119/DaeStudio` v2.0.9（tag `v2.0.9`，tarball sha256 `0223e83d…3a7e904`），`package/luci-app-daed-next/` 一个 Makefile 出两个包：
+  - `daed-next`：`go build ./cmd/daed-next`（`GO_PKG:=daed-next` + `GO_PKG_BUILD_PKG:=daed-next/cmd/daed-next`），装 `/usr/bin/daed-next`、`/etc/init.d/daed-next`、`/etc/init.d/daestudio`、`/etc/config/daestudio`（conffiles）。
+  - `luci-app-daed-next`：装菜单 `luci-app-daestudio.json`、ACL `luci-app-daed-next.json`、`/usr/libexec/rpcd/luci.daestudio`、`view/daed-next/main-4bbf7676.js` 与 `luci-static/resources/daestudio/*`（clash_converter.js、yaml.mjs），postinst 清 LuCI 缓存并重启 rpcd。
+- **依赖处理**：上游 `go.mod` 只有 `module/go/toolchain` 三行，**无第三方依赖**，`GOPROXY=off` 也能编；`toolchain go1.27.4` 在 `Build/Prepare` 里 sed 掉，交给 OpenWrt 自带 golang 直编（本地已用 Go 1.24.6 交叉验证 aarch64 静态产物 8.2MB）。
+- **只装面板不装内核**：`/usr/bin/dae`（33MB）与 geoip/geosite（25MB）不入固件——本机型镜像槽只有 27776k，塞不下；面板首次启动自行下载补齐，或另装上游 `daestudio-runtime` apk / 用离线 `.run`。
+- **底座 kmod**：`kmod-tun`、`kmod-nft-tproxy`、`kmod-sched-bpf`、`kmod-veth` 维持 `=y`，正好是 dae 数据面需要的四项。

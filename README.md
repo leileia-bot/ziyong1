@@ -4,7 +4,7 @@
 
 京东云亚瑟 AX1800 Pro（qualcommax / ipq60xx，`jdcloud_re-ss-01`，IPQ6018，1GB RAM / eMMC / 1×USB3）的固件仓库，源码基线为 **ImmortalWrt `immortalwrt/immortalwrt` master**。单一栈路线：无 NSS、开源 ath11k-ahb 栈、nftables/fw4、dnsmasq-full。
 
-预装中文语言与 LuCI 环境、软件包管理插件、网页终端、SQM 限速；主题用 **Vantage v1.3.3**（`anothaDev/luci-theme-vantage`，本地 `package/` 打包，首启即生效）。**不集成任何代理栈**：`luci-app-daede` / `daed` / `luci-app-openclash` 已整体移除；需要 dae 时走外部 DaeStudio（daed-next，`:2023`）离线安装，固件只保留它依赖的 kmod。
+预装中文语言与 LuCI 环境、软件包管理插件、网页终端、SQM 限速；主题用 **Vantage v1.3.3**（`anothaDev/luci-theme-vantage`，本地 `package/` 打包，首启即生效）。代理栈用 **DaeStudio**（`skylink9119/DaeStudio` v2.0.9 源码编译的 `daed-next` 面板 + `luci-app-daed-next` 入口，监听 `:2023`）；`luci-app-daede` / `daed` / `luci-app-openclash` 已整体移除。固件只带面板，`/usr/bin/dae` 内核与 geoip/geosite 由面板首次启动自行下载，或另装上游 `daestudio-runtime`。
 
 ## 两套变体
 
@@ -24,7 +24,7 @@
 | 包后端 | apk（非 opkg）；`apk-openssl` 钉 openssl 后端，剔 mbedtls / wolfssl 变体 |
 | iproute2 | `ip-full` 替换上游默认 `ip-tiny`（二者互斥，同 PROVIDES=ip）；tc 保持默认不动 |
 | 主题 | **Vantage v1.3.3**（`luci-theme-vantage`，包内 uci-defaults 首装即把 `luci.main.mediaurlbase` 指向 `/luci-static/vantage`）；`luci-theme-bootstrap` 作为 LuCI 元依赖保留作回退 |
-| 代理栈 | 无（已移除 daede / daed / OpenClash）；`kmod-tun`、`kmod-nft-tproxy`、`kmod-sched-bpf`、`kmod-veth` 仍以 `=y` 入固件，供外部 dae 面板使用 |
+| 代理栈 | **DaeStudio**（`daed-next` v2.0.9，纯标准库 Go，源码编译）+ LuCI 入口；`:2023` procd 托管。`kmod-tun`、`kmod-nft-tproxy`、`kmod-sched-bpf`、`kmod-veth` 以 `=y` 入固件（dae 数据面必需） |
 | U盘 | ext4 + vfat + exfat + ntfs3（含 UAS、usb-storage） |
 | 分区 | 内核槽 12M（12288k，workflow 打补丁）、rootfs 走 squashfs、可用空间由 eMMC 分区表决定（PARTSIZE 在 master 该配置下不可见） |
 | 内存 | `zram-swap`（默认内存一半，1GB RAM → 512MiB，不写死小值） |
@@ -38,7 +38,7 @@
 - **中文 / LuCI**：`luci-i18n-base-zh-cn`、`LUCI_LANG_zh_Hans`、`luci`、`luci-ssl`、`luci-theme-bootstrap`、`luci-app-firewall`
 - **包管理**：`luci-app-package-manager`（图形安装 / 卸载 / 升级 / 源管理）
 - **主题**：`luci-theme-vantage`（Vantage v1.3.3 外壳）
-- **代理栈**：不预装任何面板；只为外部 dae 预留底座 kmod（`=y`）：`kmod-tun`、`kmod-nft-tproxy`、`kmod-sched-bpf`、`kmod-veth`（`kmod-sched-core`、`kmod-inet-diag` 原本就在）
+- **代理栈**：`daed-next`（面板 `/usr/bin/daed-next` + `/etc/init.d/daed-next` + `/etc/config/daestudio`）、`luci-app-daed-next`（服务 → DaeStudio 面板 + ubus `luci.daestudio`）；底座 kmod `=y`：`kmod-tun`、`kmod-nft-tproxy`、`kmod-sched-bpf`、`kmod-veth`（`kmod-sched-core`、`kmod-inet-diag` 原本就在）
 - **网页终端**：`ttyd`、`luci-app-ttyd`、`luci-i18n-ttyd-zh-cn`
 - **QoS**：`luci-app-sqm`、`sqm-scripts`（纯用户态 + tc + cake + ifb，不靠 sched-connmark 分流）
 - **命令行工具**：`wget-ssl`、`ucode-mod-math`、`flock`、`coreutils`(+`timeout`)、`jsonfilter`、`ca-bundle`、`openssl-util`、`coreutils-base64`
@@ -92,6 +92,7 @@ Scripts/verify-pins.py                 显式钉选包两层落地校验（.conf
 Scripts/kmod-symbol-audit.py           符号级隐式边对账
 
 package/luci-theme-vantage             Vantage 主题外壳（本地打包，v1.3.3）
+package/luci-app-daed-next              DaeStudio（daed-next v2.0.9）面板 + LuCI 入口（源码编译）
 
 files/etc/config/fstab                 p27 数据盘开机自动挂载预置（/dev/mmcblk0p27 → /mnt/mmcblk0p27）
 files/etc/apk/repositories.d/customfeeds.list  第三方 dllkids apk 源（单行指向 packages.adb）

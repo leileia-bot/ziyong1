@@ -32,14 +32,17 @@ CONFIG_PACKAGE_luci-app-package-manager=y
 # 升级/重装不会覆盖管理员已选主题。bootstrap 保留作回退。
 CONFIG_PACKAGE_luci-theme-vantage=y
 
-# 自定义业务包一律不进固件（MaoFan 四件套已整体移除）；只保留主题外壳与代理栈两类。
+# 自定义业务包只剩两类：主题外壳 + dae 面板（DaeStudio）。
 
-# ---------- 代理栈：已整体移除 ----------
-# daede（luci-app-daede + daed 后端）与 OpenClash（luci-app-openclash）连同本地 package/ 一并删除，
-# luci-compat 也随之退出（它只为 OpenClash 的 luasrc Lua 前端而加）。
-# 需要 dae/daed 时走外部 DaeStudio（daed-next，:2023）离线安装，不再编进固件。
-# 下面四项 kmod 保持 =y：外部 dae 面板（TPROXY / tun / eBPF）装上即可用；
-# =m 只会进离线包，开机起不来。
+# ---------- 代理栈：DaeStudio（daed-next，源码编译） ----------
+# 上游 https://github.com/skylink9119/DaeStudio v2.0.9，纯标准库 Go，本地 package/luci-app-daed-next 打包：
+#   daed-next                面板本体（/usr/bin/daed-next，procd 托管，监听 :2023）+ 初始化脚本与 /etc/config/daestudio
+#   luci-app-daed-next       LuCI 入口（服务 → DaeStudio 面板）与 ubus luci.daestudio
+# 只装面板不装内核：/usr/bin/dae 与 geoip/geosite 由面板首次启动自行下载，或另装上游 daestudio-runtime。
+# daede（luci-app-daede + daed 后端）与 OpenClash 已整体移除，对应本地包与 luci-compat 钉选一并删除。
+# 下面四项 kmod 保持 =y：dae 数据面（TPROXY / tun / eBPF）必需；=m 只会进离线包，开机起不来。
+CONFIG_PACKAGE_daed-next=y
+CONFIG_PACKAGE_luci-app-daed-next=y
 CONFIG_PACKAGE_kmod-tun=y
 CONFIG_PACKAGE_kmod-nft-tproxy=y
 CONFIG_PACKAGE_kmod-sched-bpf=y
