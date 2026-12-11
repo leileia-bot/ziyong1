@@ -2,7 +2,7 @@
 
 > 适用机型：京东云亚瑟 AX1800 Pro（`qualcommax/ipq60xx/jdcloud_re-ss-01`）
 > 源码：`immortalwrt/immortalwrt` `master`（非 NSS），内核随源码浮动。
-> 本文件把老库 L0 沉淀的「包级 / 符号级」两层依赖对账口径、四张基准表、八个脚本的分工固定下来，作为后续校准与排障的基准。
+> 本文件把老库 L0 沉淀的「包级 / 符号级」两层依赖对账口径、四张基准表、九个脚本的分工固定下来，作为后续校准与排障的基准。
 
 ## 1. 两层隐式依赖
 
@@ -27,18 +27,18 @@ kmod 依赖分两层，包级脚本看不到符号级边，必须分别兜：
 
 | 表 | 口径 | 条目数 | 复核状态 |
 |---|---|---|---|
-| `target_kmod.txt` | kmod 包名全集候选（`kmod-xxx`），包名层强校验 + allmods 展开源 | 484 | ✅ run 47302762634 实测回填 483 + `kmod-xdp-sockets-diag` 补录（内核开 `XDP_SOCKETS` 后真落地） |
+| `target_kmod.txt` | kmod 包名全集候选（`kmod-xxx`），包名层强校验 + allmods 展开源 | 486 | ✅ run 48613076059 实测回填（6.18.66：+`kmod-fs-ntfs`、+`kmod-nft-fullcone`） |
 | `target_builtin.txt` | 内建层 `=y`：模块名去 `.ko` 后缀（编进内核，无独立 .ko） | 212 | ✅ 实测 `modules.builtin` 212 条，diff 为空 |
-| `target_module.txt` | 独立层 `=m`：`.ko` 文件名（含后缀，生成独立 .ko 进离线包） | 655 | ✅ run 47302762634 实测回填 654 + `xsk_diag.ko`；与 builtin 集零重叠 |
+| `target_module.txt` | 独立层 `=m`：`.ko` 文件名（含后缀，生成独立 .ko 进离线包） | 657 | ✅ run 48613076059 实测回填（+`ntfs.ko`、+`nft_fullcone.ko`）；与 builtin 集零重叠 |
 | `kmod-cut-extra.txt` | 本机无硬件驱动精确剔除名单 | 230 | ✅ 与 L0 一致 |
 
 ### 表间边界
 
 - 内建模块编进内核、无独立 .ko，所以 builtin / module 两张表分开核对。
 - 包名对上但 ko 没编出来（内核开关关闭）的情况，由 module / builtin 层兜住。
-- `target_kmod.txt`（484）与 YES 实测选中集（484 = 79 `=y` + 405 `=m`）当前完全重合；NO 变体是它的子集，差异部分按 `EXEMPT_PKGS` / `EXEMPT_BUILTIN` / `EXEMPT_KO` 三张豁免表忽略（双向忽略：既不算缺失也不算多余）。
+- `target_kmod.txt`（486）与 YES 实测选中集（486 = 85 `=y` + 401 `=m`）当前完全重合；NO 变体是它的子集，差异部分按 `EXEMPT_PKGS` / `EXEMPT_BUILTIN` / `EXEMPT_KO` 三张豁免表忽略（双向忽略：既不算缺失也不算多余）。
 
-## 3. 八个脚本（`Scripts/`）
+## 3. 九个脚本（`Scripts/`）
 
 | 脚本 | 职责 | 输入 | 输出 / 动作 | 自动流程 |
 |---|---|---|---|---|
