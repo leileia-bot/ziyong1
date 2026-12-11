@@ -1,5 +1,5 @@
 # 底座基线：京东云亚瑟 AX1800 Pro（qualcommax / ipq60xx / jdcloud_re-ss-01）
-# 原则：nftables/fw4 / ext4+f2fs / dnsmasq-full / Vantage 主题 / 无 NSS；业务包只有代理栈（daede + OpenClash）
+# 原则：nftables/fw4 / ext4+f2fs / dnsmasq-full / Vantage 主题 / 无 NSS；业务包只剩 Vantage 主题外壳
 # 本碎片为 YES / NO 两套变体共用；无线差异落在 ax1800pro-wifi-yes / -no 碎片。
 
 # ---------- 目标平台 ----------
@@ -34,16 +34,12 @@ CONFIG_PACKAGE_luci-theme-vantage=y
 
 # 自定义业务包一律不进固件（MaoFan 四件套已整体移除）；只保留主题外壳与代理栈两类。
 
-# ---------- 代理栈：daede（luci-app-daede + daed 后端）与 OpenClash ----------
-# 来源：https://github.com/kenzok8/openwrt-daede（v2026.12.05，daed 由源码编译，BTF 走内核自带）
-#       https://github.com/vernesong/OpenClash（luci-app-openclash 0.48.002，内核由 app 自行下载）
-CONFIG_PACKAGE_luci-app-daede=y
-CONFIG_PACKAGE_daed=y
-CONFIG_PACKAGE_luci-app-openclash=y
-# OpenClash 的 luasrc 走 Lua 运行时，需要 compat 层（也是 24.10+ 上 lua 应用的常规依赖）
-CONFIG_PACKAGE_luci-compat=y
-
-# 两者运行所需的 kmod 显式入固件（=m 只进离线包，开机起不来）
+# ---------- 代理栈：已整体移除 ----------
+# daede（luci-app-daede + daed 后端）与 OpenClash（luci-app-openclash）连同本地 package/ 一并删除，
+# luci-compat 也随之退出（它只为 OpenClash 的 luasrc Lua 前端而加）。
+# 需要 dae/daed 时走外部 DaeStudio（daed-next，:2023）离线安装，不再编进固件。
+# 下面四项 kmod 保持 =y：外部 dae 面板（TPROXY / tun / eBPF）装上即可用；
+# =m 只会进离线包，开机起不来。
 CONFIG_PACKAGE_kmod-tun=y
 CONFIG_PACKAGE_kmod-nft-tproxy=y
 CONFIG_PACKAGE_kmod-sched-bpf=y
@@ -122,7 +118,7 @@ CONFIG_PACKAGE_sqm-scripts=y
 CONFIG_PACKAGE_apk-openssl=y
 
 # ---------- iproute2：ip-full 替换上游默认 ip-tiny ----------
-# ip-tiny / ip-full 互斥（同 PROVIDES=ip，抢占 /sbin/ip）；openclash 等代理面板要求 ip-full。
+# ip-tiny / ip-full 互斥（同 PROVIDES=ip，抢占 /sbin/ip）；ip-full 额外带 libbpf，dae/daed 与代理面板都要它。
 # ip-full 额外带 libbpf；tc 变体保持默认 tc-tiny 不动。
 CONFIG_PACKAGE_ip-tiny=n
 CONFIG_PACKAGE_ip-full=y
