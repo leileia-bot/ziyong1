@@ -13,7 +13,7 @@ PKG_SOURCE:=dae-linux-arm64.zip
 PKG_SOURCE_URL:=https://github.com/daeuniverse/dae/releases/download/v$(PKG_VERSION)
 PKG_HASH:=b2c2bf2508d4fe07c43cc80ec6c73ea47cb5acf5ab93175c45320e09d2e1073c
 PKG_BUILD_DIR:=$(BUILD_DIR)/$(PKG_NAME)-$(PKG_VERSION)
-PKG_UNPACK:=unzip -o -d $(PKG_BUILD_DIR)
+PKG_UNPACK:=unzip -o -q $(DL_DIR)/$(PKG_SOURCE) -d $(PKG_BUILD_DIR)
 
 PKG_LICENSE:=MIT
 PKG_MAINTAINER:=daeuniverse
