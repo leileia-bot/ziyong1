@@ -107,7 +107,14 @@ jobs:
       - name: 拷贝本库软件包
         run: |
           cd ./wrt
-          [ -d ../package ] && find ../package -mindepth 1 -maxdepth 1 -exec cp -r {} ./package/ \; || true
+          # 本地同名包优先：先摘掉 feed 里的同名包（immortalwrt/luci 自带 luci-theme-argon），
+          # 否则同一包名被定义两次，kconfig / package 扫描直接报 duplicate package。
+          [ -d ../package ] || exit 0
+          for d in ../package/*/; do
+            n="$(basename "$d")"
+            rm -rf "./package/feeds/luci/$n" "./package/feeds/packages/$n" "./package/feeds/routing/$n"
+          done
+          find ../package -mindepth 1 -maxdepth 1 -exec cp -r {} ./package/ \;
 
       - name: 调整内核槽 12M
         run: |
